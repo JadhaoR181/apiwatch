@@ -1,5 +1,10 @@
 package com.apiwatch.cli;
 
+import com.apiwatch.monitoring.model.MonitorRequest;
+import com.apiwatch.monitoring.model.MonitorResult;
+import com.apiwatch.monitoring.model.MonitorResult.Outcome;
+import com.apiwatch.monitoring.service.MonitoringService;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -9,9 +14,12 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 class ApiWatchCliTests {
-    private final ApiWatchCli cli = new ApiWatchCli();
+    private final MonitoringService service = mock(MonitoringService.class);
+    private final ApiWatchCli cli = new ApiWatchCli(service);
 
     @Test
     void noArgumentsShowsHelp() {
@@ -21,12 +29,37 @@ class ApiWatchCliTests {
     @Test
     void helpAndVersionWork() {
         assertTrue(run(0, "--help").contains("check <url>"));
-        assertTrue(run(0, "--version").contains("0.1.0-SNAPSHOT"));
+        assertTrue(run(0, "--version").contains("0.2.0-SNAPSHOT"));
     }
 
     @Test
-    void validTargetIsAcceptedWithoutNetworkCall() {
-        assertTrue(run(0, "check", "https://example.com").contains("not implemented yet"));
+    void validTargetInvokesServiceAndPrintsSuccess() {
+        stub(200, Outcome.PASSED);
+        assertTrue(run(0, "check", "https://example.com").contains("CHECK PASSED"));
+        verify(service).check(any(MonitorRequest.class));
+    }
+
+    @Test
+    void failedCheckReturnsNonZero() {
+        stub(503, Outcome.STATUS_MISMATCH);
+        assertTrue(run(1, "check", "https://example.com").contains("STATUS_MISMATCH"));
+    }
+
+    @Test
+    void networkFailureHasNoHttpStatus() {
+        stub(null, Outcome.NETWORK_ERROR);
+        assertTrue(run(1, "check", "https://example.com").contains("N/A"));
+    }
+
+    @Test
+    void interruptedCheckReturnsThree() {
+        stub(null, Outcome.INTERRUPTED);
+        assertTrue(run(3, "check", "https://example.com").contains("INTERRUPTED"));
+    }
+
+    private void stub(Integer status, Outcome outcome) {
+        when(service.check(any(MonitorRequest.class))).thenAnswer(invocation ->
+                new MonitorResult(invocation.getArgument(0), Instant.now(), status, 123, outcome, "test"));
     }
 
     @Test
@@ -44,6 +77,7 @@ class ApiWatchCliTests {
             "http://localhost:99999", "http://localhost:0", "http://exa mple.com"})
     void invalidUrlsAreRejected(String url) {
         assertTrue(run(2, "check", url).contains("Error:"));
+        verifyNoInteractions(service);
     }
 
     private String run(int expectedCode, String... args) {
