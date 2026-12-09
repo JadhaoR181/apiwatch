@@ -1,16 +1,26 @@
 package com.apiwatch.cli;
 
 import com.apiwatch.monitoring.model.TargetUrl;
+import com.apiwatch.monitoring.model.MonitorRequest;
+import com.apiwatch.monitoring.model.MonitorResult;
+import com.apiwatch.monitoring.service.MonitoringService;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
 import java.io.PrintStream;
 import java.net.URI;
+import java.time.Duration;
 
 @Component
 public class ApiWatchCli implements CommandLineRunner {
-    private static final String VERSION = "0.1.0-SNAPSHOT";
+    private static final String VERSION = "0.2.0-SNAPSHOT";
+    private final MonitoringService monitoringService;
     private int exitCode;
+
+    // Spring injects the service through this constructor.
+    public ApiWatchCli(MonitoringService monitoringService) {
+        this.monitoringService = monitoringService;
+    }
 
     @Override
     public void run(String... args) {
@@ -51,7 +61,7 @@ public class ApiWatchCli implements CommandLineRunner {
                 Usage: apiwatch <command> [options]
 
                 Available commands:
-                  check <url>    Validate a target URL (prototype)
+                  check <url>    Execute a single HTTP GET check
                   --help         Display available commands
                   --version      Display application version
                 """);
@@ -67,10 +77,27 @@ public class ApiWatchCli implements CommandLineRunner {
         } catch (IllegalArgumentException e) {
             return usageError(err, e.getMessage());
         }
-        out.println("Command    : check");
-        out.println("Target URL : " + target);
-        out.println("HTTP monitoring is not implemented yet.");
-        return 0;
+        var request = new MonitorRequest(target, Duration.ofSeconds(10), 200);
+        MonitorResult result = monitoringService.check(request);
+        printResult(result, out);
+        return switch (result.outcome()) {
+            case PASSED -> 0;
+            case STATUS_MISMATCH, TIMEOUT, NETWORK_ERROR -> 1;
+            case INTERRUPTED -> 3;
+        };
+    }
+
+    private void printResult(MonitorResult result, PrintStream out) {
+        out.println("APIWatch v" + VERSION);
+        out.println("Target URL      : " + result.request().target());
+        out.println("Method          : GET");
+        out.println("Checked at (UTC): " + result.checkedAt());
+        out.println("Expected status : " + result.request().expectedStatus());
+        out.println("HTTP status     : " + (result.statusCode() == null ? "N/A" : result.statusCode()));
+        out.println("Elapsed time    : " + result.elapsedMillis() + " ms (headers only)");
+        out.println("Outcome         : " + result.outcome());
+        out.println("Detail          : " + result.detail());
+        out.println(result.passed() ? "CHECK PASSED" : "CHECK FAILED");
     }
 
     private int usageError(PrintStream err, String message) {
