@@ -1,0 +1,99 @@
+package com.apiwatch.cli;
+
+import com.apiwatch.config.*;
+import com.apiwatch.monitoring.service.MonitoringService;
+import com.apiwatch.monitoring.model.MonitorResult;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+/** Repository-local monitor configuration and one-shot execution. */
+final class ProjectCommands {
+    private final MonitoringService service;
+    ProjectCommands(MonitoringService service) { this.service = service; }
+    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run").contains(command); }
+    int execute(String[] args, PrintStream out, PrintStream err) {
+        try {
+            String command = args[0];
+            if (args.length == 2 && args[1].equals("--help")) { help(out); return 0; }
+            if (command.equals("monitor")) return monitor(args,out);
+            Set<String> allowed = switch(command) {
+                case "init" -> Set.of("--config");
+                case "validate" -> Set.of("--config","--env");
+                case "run" -> Set.of("--config","--env","--monitor");
+                default -> throw new IllegalArgumentException("Unknown project command.");
+            };
+            var options = options(args,1,allowed);
+            Path file = file(options);
+            if (command.equals("init")) { ConfigStore.init(file); out.println("Created configuration. Edit apiwatch.yml before monitoring real services."); return 0; }
+            var config = ConfigStore.load(file,options.get("--env"));
+            if (command.equals("validate")) { out.printf("Configuration valid: %s / %s (%d monitors)%n",config.project(),config.environment(),config.monitors().size()); return 0; }
+            var selected = select(config,options.get("--monitor"));
+            out.printf("Project: %s | Environment: %s%n",config.project(),config.environment());
+            int failures = 0;
+            for (var monitor : selected) {
+                var result = service.check(monitor.request());
+                printResult(monitor,result,out);
+                if (result.outcome() == MonitorResult.Outcome.INTERRUPTED) return 3;
+                if (!result.passed()) failures++;
+            }
+            out.printf("Checks: %d | Passed: %d | Failed: %d%n",selected.size(),selected.size()-failures,failures);
+            return failures == 0 ? 0 : 1;
+        } catch (FileAlreadyExistsException e) { err.println("Error: Configuration already exists; not overwritten."); return 2; }
+        catch (IOException e) { err.println("Error: Cannot read or write configuration. Check path and permissions."); return 2; }
+        catch (IllegalArgumentException e) { err.println("Error: " + e.getMessage()); return 2; }
+    }
+    private int monitor(String[] args, PrintStream out) throws IOException {
+        if (args.length < 2) throw new IllegalArgumentException("Usage: apiwatch monitor list|add|remove");
+        switch (args[1]) {
+            case "list" -> {
+                var o = options(args,2,Set.of("--config","--env"));
+                var c = ConfigStore.load(file(o),o.get("--env"));
+                out.printf("Project: %s | Environment: %s%n",c.project(),c.environment());
+                for (var m : c.monitors()) out.printf("%-20s %-4s %6ds %s%n",m.name(),m.request().method(),m.intervalSeconds(),m.enabled()?"enabled":"disabled");
+                out.printf("%d monitors%n",c.monitors().size());
+            }
+            case "add" -> {
+                if (args.length < 3) throw new IllegalArgumentException("Usage: apiwatch monitor add <name> --url <url> [--interval 60s]");
+                var o = options(args,3,Set.of("--config","--url","--path","--interval"));
+                ConfigStore.add(file(o),args[2],o.get("--url"),o.get("--path"),ConfigStore.quantity(o.getOrDefault("--interval","60s"),"s",1,86400));
+                out.println("Monitor saved.");
+            }
+            case "remove" -> {
+                if (args.length < 3) throw new IllegalArgumentException("Usage: apiwatch monitor remove <name>");
+                var o = options(args,3,Set.of("--config")); ConfigStore.remove(file(o),args[2]); out.println("Monitor removed.");
+            }
+            default -> throw new IllegalArgumentException("Unknown monitor subcommand.");
+        }
+        return 0;
+    }
+    static List<ProjectConfig.SavedMonitor> select(ProjectConfig config,String name) {
+        var selected = config.monitors().stream().filter(ProjectConfig.SavedMonitor::enabled).filter(m -> name == null || m.name().equals(name)).toList();
+        if (selected.isEmpty()) throw new IllegalArgumentException("No enabled monitors match the selection."); return selected;
+    }
+    static Path file(Map<String,String> options) { return Path.of(options.getOrDefault("--config","apiwatch.yml")); }
+    static Map<String,String> options(String[] args,int start,Set<String> allowed) {
+        var options = new LinkedHashMap<String,String>();
+        for (int i=start;i<args.length;i+=2) {
+            if (!allowed.contains(args[i]) || i+1>=args.length || args[i+1].startsWith("--") || options.putIfAbsent(args[i],args[i+1])!=null)
+                throw new IllegalArgumentException("Unknown, duplicate or missing option. Use --help.");
+        }
+        return options;
+    }
+    static void printResult(ProjectConfig.SavedMonitor m, MonitorResult r, PrintStream out) {
+        out.printf("%s | %-20s | %-17s | HTTP %s | %d ms%n",r.checkedAt(),m.name(),r.outcome(),r.statusCode()==null?"N/A":r.statusCode(),r.elapsedMillis());
+        for (var a:r.assertions()) if (!a.passed()) out.printf("  [FAIL] %s: %s%n",a.rule(),a.detail());
+        if (!r.passed() && r.assertions().isEmpty()) out.println("  " + r.detail());
+    }
+    static void help(PrintStream out) {
+        out.println("""
+                Project commands (default --config apiwatch.yml):
+                  init [--config file]
+                  validate [--env name] [--config file]
+                  monitor list [--env name] [--config file]
+                  monitor add <name> (--url URL | --path /path) [--interval 60s] [--config file]
+                  monitor remove <name> [--config file]
+                  run [--env name] [--monitor name] [--config file]
+                """);
+    }
+}

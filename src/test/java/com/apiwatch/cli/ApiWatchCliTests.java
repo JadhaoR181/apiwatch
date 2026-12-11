@@ -29,7 +29,8 @@ class ApiWatchCliTests {
     @Test
     void helpAndVersionWork() {
         assertTrue(run(0, "--help").contains("check <url>"));
-        assertTrue(run(0, "--version").contains("0.4.0-SNAPSHOT"));
+        assertNotEquals("development", ApiWatchVersion.VALUE);
+        assertTrue(run(0, "--version").contains(ApiWatchVersion.VALUE));
     }
 
     @Test
