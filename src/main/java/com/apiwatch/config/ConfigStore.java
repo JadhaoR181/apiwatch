@@ -19,6 +19,9 @@ public final class ConfigStore {
     public static final int MAX_MONITORS = 100;
     public static final String TEMPLATE = """
             project: demo-api
+            incidents:
+              failure-threshold: 3
+              recovery-threshold: 2
             default-environment: local
             environments:
               local:
@@ -63,7 +66,7 @@ public final class ConfigStore {
         catch (YAMLException e) { throw invalid("Invalid YAML syntax, duplicate keys or unsupported YAML construct."); }
     }
     private static ProjectConfig decode(Map<String,Object> root, String requested) {
-        keys(root, "project", "default-environment", "environments", "monitors");
+        keys(root, "project", "default-environment", "environments", "monitors", "incidents");
         String project = name(root.get("project"), "project");
         var envs = map(root.get("environments"), "environments");
         if (envs.isEmpty() || envs.size() > 20) throw invalid("Configure 1-20 environments.");
@@ -110,7 +113,10 @@ public final class ConfigStore {
                 result.add(new ProjectConfig.SavedMonitor(n,new MonitorRequest(url,Duration.ofSeconds(timeout),status,rules,method),interval,flag));
             } catch (IllegalArgumentException e) { throw invalid("Monitor " + n + ": invalid method, URL, duration or assertion. " + safeMessage(e)); }
         }
-        return new ProjectConfig(project, selected, result);
+        var incidentOptions=map(root.getOrDefault("incidents",Map.of()),"incidents");
+        keys(incidentOptions,"failure-threshold","recovery-threshold");
+        var policy=new com.apiwatch.incident.IncidentPolicy(quantity(incidentOptions.getOrDefault("failure-threshold",3),"",1,100),quantity(incidentOptions.getOrDefault("recovery-threshold",2),"",1,100));
+        return new ProjectConfig(project, selected, result, policy);
     }
     private static URI target(Map<String,Object> m, URI base) {
         if (m.containsKey("url") == m.containsKey("path")) throw invalid("Specify exactly one of url or path.");

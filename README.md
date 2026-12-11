@@ -1,4 +1,4 @@
-# APIWatch v0.6.0-SNAPSHOT — Continuous Monitoring
+# APIWatch v0.8.0-SNAPSHOT — Continuous Monitoring
 
 A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0.
 
@@ -6,13 +6,13 @@ A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0
 
 ```powershell
 .\mvnw.cmd clean verify
-java -jar .\target\apiwatch-0.6.0-SNAPSHOT.jar --help
+java -jar .\target\apiwatch-0.8.0-SNAPSHOT.jar --help
 ```
 
 ## Check
 
 ```powershell
-java -jar .\target\apiwatch-0.6.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
+java -jar .\target\apiwatch-0.8.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
 ```
 
 Default status 200 and timeout 10 seconds. Header names are case-insensitive, expected values match exactly; JSON assertions compare scalar text, not JSON types. JSON Pointer supports nested fields and arrays, with a top-level key shorthand. Repeated header and JSON options are supported, up to 32 additional assertions. All assertions must pass. GET responses are capped at 256 KiB; compressed content is not decompressed. Timeout includes body transfer. Full response bodies and header values are not printed; URL query strings are redacted. Avoid secrets in URLs, arguments or command history.
@@ -63,3 +63,31 @@ monitors:
 ## Scope and verification
 
 Trusted local CLI only; localhost is allowed, redirects are disabled. Do not use as a public monitoring service without SSRF and abuse protections. Historical results, incidents, alerts, authenticated requests and backend REST interfaces are deferred. Run all automated tests with Maven before committing. The full Maven build could not be run in the preparation environment because Maven Central was unreachable. No dependency stand-ins are included in this project.
+
+## Sprint 0.7: SQLite history
+
+`run` and `start` record completed checks in `<config filename>.apiwatch.sqlite3` next to the YAML file. Instant `check` remains stateless. No URLs, headers, response bodies or expected values are stored. Interrupted checks are excluded.
+
+- `status --config demo.yml`: latest stored check for each configured monitor.
+- `history --config demo.yml --monitor health --limit 20 --last 24h`: historical checks (newest first).
+- `report --config demo.yml --last 24h`: check success rate and average/P95 response latency. Latency excludes transport failures without an HTTP response. Success rate is sampled check success, not exact uptime.
+
+Database is local, isolated per YAML file and by project/environment/monitor name; rename a monitor to start a separate history. Stop the writer before moving/backing up its database; keep SQLite sidecars together. Retention and live dashboard are deferred. Use a single monitoring writer per config.
+
+## Sprint 0.8: Persistent incidents
+
+Optional YAML top-level settings (existing configurations use these defaults):
+
+```yaml
+incidents:
+  failure-threshold: 3
+  recovery-threshold: 2
+```
+
+`run` and `start` persist incident counters and open/resolve transitions in the same SQLite transaction as history. Three consecutive failed checks open an incident, and two consecutive passing checks resolve it. Interrupted checks do not count. Counters persist across process restarts. A failure resets the recovery streak; a pass resets the failure streak. Incident thresholds are global per project configuration. History from Sprint 0.7 is retained, but not replayed into incident counters.
+
+- `incidents list --config demo.yml --status open`
+- `incidents list --config demo.yml --status resolved`
+- `incidents show 1 --config demo.yml`
+
+Incident state is keyed by project/environment/monitor name; changing the URL while reusing the name retains state. Use one writer per configuration; recovery is observed only when checks run. Notifications, retention and root-cause analysis are not yet implemented. Schema migration is forward only; back up the database with the monitoring process stopped before using 0.8.
