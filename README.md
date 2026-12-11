@@ -1,4 +1,4 @@
-# APIWatch v0.5.0-SNAPSHOT — Configuration Management
+# APIWatch v0.6.0-SNAPSHOT — Continuous Monitoring
 
 A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0.
 
@@ -6,13 +6,13 @@ A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0
 
 ```powershell
 .\mvnw.cmd clean verify
-java -jar .\target\apiwatch-0.5.0-SNAPSHOT.jar --help
+java -jar .\target\apiwatch-0.6.0-SNAPSHOT.jar --help
 ```
 
 ## Check
 
 ```powershell
-java -jar .\target\apiwatch-0.5.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
+java -jar .\target\apiwatch-0.6.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
 ```
 
 Default status 200 and timeout 10 seconds. Header names are case-insensitive, expected values match exactly; JSON assertions compare scalar text, not JSON types. JSON Pointer supports nested fields and arrays, with a top-level key shorthand. Repeated header and JSON options are supported, up to 32 additional assertions. All assertions must pass. GET responses are capped at 256 KiB; compressed content is not decompressed. Timeout includes body transfer. Full response bodies and header values are not printed; URL query strings are redacted. Avoid secrets in URLs, arguments or command history.
@@ -55,6 +55,10 @@ monitors:
 `url` is an absolute URL and applies unchanged to all environments; `path` is resolved against the selected environment origin. Specify exactly one. Quote strings resembling YAML booleans, dates or numbers when they are intended as strings. JSON expectations compare scalar text; header values must be quoted strings if ambiguous. Defaults: GET, enabled, 60s interval, 10s timeout, status 200. Limits: 100 monitors, 20 environments, 32 extra assertions per monitor, 256 KiB config, intervals 1–86400s. Unknown fields, invalid URLs and duplicate monitor names are rejected. The trusted local YAML is parsed with SnakeYAML SafeConstructor and limits; no credentials or environment variable expansion yet. Do not put secrets in the YAML or URLs.
 
 `monitor add NAME --path /health --interval 10s --config demo.yml` or `--url URL` creates a basic GET monitor. `monitor remove NAME --config demo.yml` deletes a definition. These commands atomically replace the configuration on supporting file systems, normalize formatting and discard comments. Edit the YAML manually if comments matter; use one writer at a time. Use `enabled: false` to disable a monitor. `validate` and `monitor list` do not send HTTP requests.
+
+## Continuous monitoring
+
+`start --config demo.yml` runs until Ctrl+C. `start --config demo.yml --cycles 3 --interval 1s --workers 2` runs three checks per enabled monitor, then exits. The interval override applies to all selected monitors; otherwise each uses its configured interval. There are 1–16 workers (default 4), capped by monitor count. Checks for an individual monitor never overlap; the interval is measured after the previous check completes. Different monitors may execute concurrently. Each check produces a timestamped line plus failed assertion details. Failed checks do not stop later checks. Finite runs exit 1 if any check failed; Ctrl+C stops the scheduler and attempts to cancel running HTTP exchanges. OS-level signal exit codes may differ. Config is loaded once per command; restart after editing. No daemon, live reload, history or incident persistence yet.
 
 ## Scope and verification
 

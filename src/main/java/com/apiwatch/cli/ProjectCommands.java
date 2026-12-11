@@ -11,7 +11,7 @@ import java.util.*;
 final class ProjectCommands {
     private final MonitoringService service;
     ProjectCommands(MonitoringService service) { this.service = service; }
-    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run").contains(command); }
+    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run", "start").contains(command); }
     int execute(String[] args, PrintStream out, PrintStream err) {
         try {
             String command = args[0];
@@ -21,6 +21,7 @@ final class ProjectCommands {
                 case "init" -> Set.of("--config");
                 case "validate" -> Set.of("--config","--env");
                 case "run" -> Set.of("--config","--env","--monitor");
+                case "start" -> Set.of("--config","--env","--monitor","--workers","--cycles","--interval");
                 default -> throw new IllegalArgumentException("Unknown project command.");
             };
             var options = options(args,1,allowed);
@@ -30,6 +31,19 @@ final class ProjectCommands {
             if (command.equals("validate")) { out.printf("Configuration valid: %s / %s (%d monitors)%n",config.project(),config.environment(),config.monitors().size()); return 0; }
             var selected = select(config,options.get("--monitor"));
             out.printf("Project: %s | Environment: %s%n",config.project(),config.environment());
+            if (command.equals("start")) {
+                int workers = ConfigStore.quantity(options.getOrDefault("--workers","4"),"",1,16);
+                int cycles = options.containsKey("--cycles") ? ConfigStore.quantity(options.get("--cycles"),"",1,10000) : 0;
+                int interval = options.containsKey("--interval") ? ConfigStore.quantity(options.get("--interval"),"s",1,86400) : 0;
+                out.printf("Monitoring %d endpoint(s) | workers: %d | Ctrl+C to stop%n",selected.size(),workers);
+                var scheduler = new com.apiwatch.scheduling.MonitoringScheduler(
+                        m -> service.check(m.request()),
+                        (m,r) -> { synchronized(out) { printResult(m,r,out); } },
+                        m -> { synchronized(out) { out.println(m.name() + " | INTERNAL_ERROR"); } });
+                var summary = scheduler.run(selected,workers,cycles,interval);
+                out.printf("Checks completed | Passed: %d | Failed: %d%n",summary.passed(),summary.failed());
+                return summary.interrupted() ? 3 : summary.failed()>0 ? 1 : 0;
+            }
             int failures = 0;
             for (var monitor : selected) {
                 var result = service.check(monitor.request());
@@ -94,6 +108,7 @@ final class ProjectCommands {
                   monitor add <name> (--url URL | --path /path) [--interval 60s] [--config file]
                   monitor remove <name> [--config file]
                   run [--env name] [--monitor name] [--config file]
+                  start [--env name] [--monitor name] [--workers 4] [--cycles N] [--interval 5s] [--config file]
                 """);
     }
 }
