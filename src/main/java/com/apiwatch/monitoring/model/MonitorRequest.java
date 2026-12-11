@@ -1,17 +1,25 @@
 package com.apiwatch.monitoring.model;
 
+import com.apiwatch.monitoring.validation.ResponseRule;
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 
-/** Immutable input to the monitoring engine. */
-public record MonitorRequest(URI target, Duration timeout, int expectedStatus) {
+/** Immutable check configuration; independent of the terminal. */
+public record MonitorRequest(URI target, Duration timeout, int expectedStatus,
+                             List<ResponseRule> rules) {
     public MonitorRequest {
         TargetUrl.validate(target);
-        if (timeout == null || timeout.isZero() || timeout.isNegative()) {
-            throw new IllegalArgumentException("Timeout must be positive.");
+        if (timeout == null || timeout.isZero() || timeout.isNegative()
+                || timeout.compareTo(Duration.ofSeconds(120)) > 0) {
+            throw new IllegalArgumentException("Timeout must be positive and at most 120 seconds.");
         }
         if (expectedStatus < 100 || expectedStatus > 599) {
             throw new IllegalArgumentException("Expected HTTP status must be 100-599.");
         }
+        rules = List.copyOf(rules);
+    }
+    public MonitorRequest(URI target, Duration timeout, int expectedStatus) {
+        this(target, timeout, expectedStatus, List.of());
     }
 }

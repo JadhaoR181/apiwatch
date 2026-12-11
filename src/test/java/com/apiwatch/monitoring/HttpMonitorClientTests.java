@@ -48,6 +48,37 @@ class HttpMonitorClientTests {
                 exchange.sendResponseHeaders(200, -1);
             } catch (IOException ignored) { /* client may already have timed out */ }
         });
+        server.createContext("/json", exchange -> {
+            try (exchange) {
+                byte[] body = "{\"status\":\"UP\",\"data\":{\"ready\":true}}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        server.createContext("/malformed", exchange -> {
+            try (exchange) {
+                byte[] body = "{broken".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        server.createContext("/large", exchange -> {
+            try (exchange) {
+                byte[] body = new byte[256 * 1024 + 1];
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            } catch (IOException ignored) { }
+        });
+        server.createContext("/slow-body", exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(200, 2);
+                exchange.getResponseBody().write('a');
+                exchange.getResponseBody().flush();
+                try { Thread.sleep(1200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+                exchange.getResponseBody().write('b');
+            } catch (IOException ignored) { }
+        });
         server.start();
         client = new HttpMonitorClient();
         service = new MonitoringService(client);
@@ -87,6 +118,39 @@ class HttpMonitorClientTests {
         assertNull(result.statusCode());
     }
 
+    @Test
+    void validatesMultipleRules() {
+        var base = request("/json", Duration.ofSeconds(5));
+        var result = service.check(new MonitorRequest(base.target(), base.timeout(), 200, java.util.List.of(
+                new com.apiwatch.monitoring.validation.ResponseRule.Header("content-type", "application/json"),
+                new com.apiwatch.monitoring.validation.ResponseRule.JsonField("/data/ready", "true"),
+                new com.apiwatch.monitoring.validation.ResponseRule.Latency(5000))));
+        assertEquals(Outcome.PASSED, result.outcome());
+        assertEquals(4, result.assertions().size());
+    }
+    @Test
+    void bodyLimitIsEnforced() {
+        assertEquals(Outcome.BODY_TOO_LARGE, service.check(request("/large", Duration.ofSeconds(5))).outcome());
+    }
+    @Test
+    void bodyDeadlineIsEnforced() {
+        assertEquals(Outcome.TIMEOUT, service.check(request("/slow-body", Duration.ofMillis(250))).outcome());
+    }
+    @Test
+    void incorrectJsonFailsDespite200() {
+        var base = request("/json", Duration.ofSeconds(5));
+        var result = service.check(new MonitorRequest(base.target(), base.timeout(), 200, java.util.List.of(
+                new com.apiwatch.monitoring.validation.ResponseRule.JsonField("status", "DOWN"))));
+        assertEquals(Outcome.ASSERTION_FAILED, result.outcome());
+        assertEquals(200, result.statusCode());
+    }
+    @Test
+    void invalidJsonFailsWithoutCrashing() {
+        var base = request("/malformed", Duration.ofSeconds(5));
+        var result = service.check(new MonitorRequest(base.target(), base.timeout(), 200, java.util.List.of(
+                new com.apiwatch.monitoring.validation.ResponseRule.JsonField("status", "UP"))));
+        assertEquals(Outcome.ASSERTION_FAILED, result.outcome());
+    }
     private MonitorRequest request(String path, Duration timeout) {
         return new MonitorRequest(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + path),
                 timeout, 200);

@@ -29,7 +29,7 @@ class ApiWatchCliTests {
     @Test
     void helpAndVersionWork() {
         assertTrue(run(0, "--help").contains("check <url>"));
-        assertTrue(run(0, "--version").contains("0.2.0-SNAPSHOT"));
+        assertTrue(run(0, "--version").contains("0.3.0-SNAPSHOT"));
     }
 
     @Test
@@ -57,9 +57,23 @@ class ApiWatchCliTests {
         assertTrue(run(3, "check", "https://example.com").contains("INTERRUPTED"));
     }
 
+    @Test
+    void optionsArePassedToService() {
+        stub(201, Outcome.PASSED);
+        run(0, "check", "https://example.com", "--expect-status", "201", "--timeout", "3", "--max-latency", "500");
+        verify(service).check(argThat(r -> r.expectedStatus() == 201 && r.timeout().toSeconds() == 3 && r.rules().size() == 1));
+    }
+    @Test
+    void invalidOptionsDoNotInvokeNetwork() {
+        run(2, "check", "https://example.com", "--timeout", "0");
+        run(2, "check", "https://example.com", "--timeout", "2", "--timeout", "3");
+        run(2, "check", "https://example.com", "--expect-header", "broken");
+        run(2, "check", "https://example.com", "--max-latency");
+        verifyNoInteractions(service);
+    }
     private void stub(Integer status, Outcome outcome) {
         when(service.check(any(MonitorRequest.class))).thenAnswer(invocation ->
-                new MonitorResult(invocation.getArgument(0), Instant.now(), status, 123, outcome, "test"));
+                new MonitorResult(invocation.getArgument(0), Instant.now(), status, 123, outcome, "test", java.util.List.of()));
     }
 
     @Test

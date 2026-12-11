@@ -1,39 +1,45 @@
 package com.apiwatch.monitoring.client;
 
 import com.apiwatch.monitoring.model.MonitorRequest;
-
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.net.http.*;
 import java.time.Duration;
+import java.util.concurrent.*;
 
-/** JDK HTTP transport. No Spring or terminal-output dependency. */
+/** A bounded HTTP exchange, with redirects disabled and a body-inclusive deadline. */
 public class HttpMonitorClient implements AutoCloseable {
+    public static final int MAX_BODY_BYTES = 256 * 1024;
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
+            .followRedirects(HttpClient.Redirect.NEVER).build();
 
-    public int execute(MonitorRequest request) throws IOException, InterruptedException {
-        HttpRequest httpRequest = HttpRequest.newBuilder(request.target())
+    public HttpResponse<byte[]> execute(MonitorRequest request)
+            throws IOException, InterruptedException {
+        var httpRequest = HttpRequest.newBuilder(request.target())
                 .timeout(request.timeout())
-                .header("User-Agent", "APIWatch/0.2")
-                .GET()
-                .build();
-
-        // This sprint observes status/headers, not full response bodies.
-        // Close the stream immediately; never buffer an arbitrary response in memory.
-        HttpResponse<InputStream> response = client.send(httpRequest,
-                HttpResponse.BodyHandlers.ofInputStream());
-        try (InputStream body = response.body()) {
-            return response.statusCode();
+                .header("User-Agent", "APIWatch")
+                .header("Accept-Encoding", "identity")
+                .GET().build();
+        long started = System.nanoTime();
+        var future = client.sendAsync(httpRequest, info -> new BoundedBodySubscriber(MAX_BODY_BYTES));
+        try {
+            long remaining = Math.max(0, request.timeout().toNanos() - (System.nanoTime() - started));
+            return future.get(remaining, TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            throw new HttpTimeoutException("HTTP exchange deadline exceeded.");
+        } catch (InterruptedException e) {
+            future.cancel(true);
+            throw e;
+        } catch (ExecutionException e) {
+            // HttpClient can wrap subscriber exceptions in an IOException.
+            for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+                if (cause instanceof BodyTooLargeException limit) throw limit;
+                if (cause instanceof HttpTimeoutException timeout) throw timeout;
+            }
+            if (e.getCause() instanceof IOException io) throw io;
+            throw new IOException("HTTP exchange failed.", e.getCause());
         }
     }
-
-    @Override
-    public void close() {
-        client.close();
-    }
+    @Override public void close() { client.shutdownNow(); }
 }
