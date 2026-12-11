@@ -6,12 +6,15 @@ import com.apiwatch.monitoring.model.MonitorResult;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.sql.SQLException;
+import com.apiwatch.history.HistoryStore;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Repository-local monitor configuration and one-shot execution. */
 final class ProjectCommands {
     private final MonitoringService service;
     ProjectCommands(MonitoringService service) { this.service = service; }
-    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run", "start").contains(command); }
+    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run", "start", "history", "status", "report").contains(command); }
     int execute(String[] args, PrintStream out, PrintStream err) {
         try {
             String command = args[0];
@@ -20,6 +23,9 @@ final class ProjectCommands {
             Set<String> allowed = switch(command) {
                 case "init" -> Set.of("--config");
                 case "validate" -> Set.of("--config","--env");
+                case "history" -> Set.of("--config","--env","--monitor","--last","--limit");
+                case "status" -> Set.of("--config","--env","--monitor");
+                case "report" -> Set.of("--config","--env","--monitor","--last");
                 case "run" -> Set.of("--config","--env","--monitor");
                 case "start" -> Set.of("--config","--env","--monitor","--workers","--cycles","--interval");
                 default -> throw new IllegalArgumentException("Unknown project command.");
@@ -29,6 +35,9 @@ final class ProjectCommands {
             if (command.equals("init")) { ConfigStore.init(file); out.println("Created configuration. Edit apiwatch.yml before monitoring real services."); return 0; }
             var config = ConfigStore.load(file,options.get("--env"));
             if (command.equals("validate")) { out.printf("Configuration valid: %s / %s (%d monitors)%n",config.project(),config.environment(),config.monitors().size()); return 0; }
+            try(var store=new HistoryStore(HistoryStore.databaseFor(file))) {
+            if(HistoryCommands.COMMANDS.contains(command)) return HistoryCommands.execute(command,options,config,store,out);
+            var scope=new HistoryStore.Scope(config.project(),config.environment());
             var selected = select(config,options.get("--monitor"));
             out.printf("Project: %s | Environment: %s%n",config.project(),config.environment());
             if (command.equals("start")) {
@@ -36,24 +45,35 @@ final class ProjectCommands {
                 int cycles = options.containsKey("--cycles") ? ConfigStore.quantity(options.get("--cycles"),"",1,10000) : 0;
                 int interval = options.containsKey("--interval") ? ConfigStore.quantity(options.get("--interval"),"s",1,86400) : 0;
                 out.printf("Monitoring %d endpoint(s) | workers: %d | Ctrl+C to stop%n",selected.size(),workers);
+                var storageFailed=new AtomicBoolean();
+                Thread owner=Thread.currentThread();
                 var scheduler = new com.apiwatch.scheduling.MonitoringScheduler(
-                        m -> service.check(m.request()),
+                        m -> {
+                            var result=service.check(m.request());
+                            try { store.record(scope,m.name(),result); }
+                            catch(SQLException e) { storageFailed.set(true); owner.interrupt(); throw new IllegalStateException("History write failed",e); }
+                            return result;
+                        },
                         (m,r) -> { synchronized(out) { printResult(m,r,out); } },
                         m -> { synchronized(out) { out.println(m.name() + " | INTERNAL_ERROR"); } });
                 var summary = scheduler.run(selected,workers,cycles,interval);
                 out.printf("Checks completed | Passed: %d | Failed: %d%n",summary.passed(),summary.failed());
+                if(storageFailed.get()) { err.println("Error: History write failed; monitoring stopped."); return 2; }
                 return summary.interrupted() ? 3 : summary.failed()>0 ? 1 : 0;
             }
             int failures = 0;
             for (var monitor : selected) {
                 var result = service.check(monitor.request());
+                store.record(scope,monitor.name(),result);
                 printResult(monitor,result,out);
                 if (result.outcome() == MonitorResult.Outcome.INTERRUPTED) return 3;
                 if (!result.passed()) failures++;
             }
             out.printf("Checks: %d | Passed: %d | Failed: %d%n",selected.size(),selected.size()-failures,failures);
             return failures == 0 ? 0 : 1;
+            }
         } catch (FileAlreadyExistsException e) { err.println("Error: Configuration already exists; not overwritten."); return 2; }
+        catch (SQLException e) { err.println("Error: SQLite history unavailable. Check database path, permissions and schema."); return 2; }
         catch (IOException e) { err.println("Error: Cannot read or write configuration. Check path and permissions."); return 2; }
         catch (IllegalArgumentException e) { err.println("Error: " + e.getMessage()); return 2; }
     }
@@ -107,6 +127,9 @@ final class ProjectCommands {
                   monitor list [--env name] [--config file]
                   monitor add <name> (--url URL | --path /path) [--interval 60s] [--config file]
                   monitor remove <name> [--config file]
+                  history [--env name] [--monitor name] [--last 24h] [--limit 20] [--config file]
+                  status [--env name] [--monitor name] [--config file]
+                  report [--env name] [--monitor name] [--last 24h] [--config file]
                   run [--env name] [--monitor name] [--config file]
                   start [--env name] [--monitor name] [--workers 4] [--cycles N] [--interval 5s] [--config file]
                 """);
