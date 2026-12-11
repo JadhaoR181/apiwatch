@@ -1,46 +1,26 @@
-# APIWatch CLI — Sprint 0.2
+# APIWatch v0.3.0-SNAPSHOT — Response Validation Engine
 
-Java 21 + Spring Boot 4.0.0 + Maven Wrapper. Non-web CLI, one synchronous GET per check.
+A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0.
 
-## Windows build and run (PowerShell)
+## Build
 
 ```powershell
-java -version
-.\mvnw.cmd -version
 .\mvnw.cmd clean verify
-java -jar .\target\apiwatch-0.2.0-SNAPSHOT.jar --help
-java -jar .\target\apiwatch-0.2.0-SNAPSHOT.jar check https://example.com
-$LASTEXITCODE
+java -jar .\target\apiwatch-0.3.0-SNAPSHOT.jar --help
 ```
 
-Use only endpoints you control or are authorized to check. Public network checks are
-not required for the automated tests. Local HTTP targets are deliberately allowed
-for development. Do not expose this CLI as a hosted endpoint without SSRF controls.
-Do not include secrets in URLs; command arguments and terminal output are visible locally.
+## Check
 
-## Behavior
+```powershell
+java -jar .\target\apiwatch-0.3.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
+```
 
-- Expected HTTP status: exactly 200 (other statuses, including 3xx, fail).
-- Connect timeout: 5 seconds; request timeout: 10 seconds (response headers).
-- Redirects disabled; JVM default TLS verification retained.
-- GET only; response body is closed without buffering or validating it.
-- Elapsed time measured using System.nanoTime, from transport call through header
-  observation and stream close; not full-body latency or server-only processing time.
-- Timeout and network errors produce no HTTP status. A failed check is an observation,
-  not proof that the target is globally down. No retries, history, scheduler or alerts yet.
-- Exit codes: 0 pass/help/version, 1 unsuccessful check, 2 invalid command/input,
-  3 interrupted check. Unexpected application startup failures are not classified here.
+Default status 200 and timeout 10 seconds. Header names are case-insensitive, expected values match exactly; JSON assertions compare scalar text, not JSON types. JSON Pointer supports nested fields and arrays, with a top-level key shorthand. Repeated header and JSON options are supported, up to 32 additional assertions. All assertions must pass. GET responses are capped at 256 KiB; compressed content is not decompressed. Timeout includes body transfer. Full response bodies and header values are not printed; URL query strings are redacted. Avoid secrets in URLs, arguments or command history.
 
-## Structure
+## Exit codes
 
-CLI -> MonitoringService -> HttpMonitorClient -> target API.
-MonitorRequest and MonitorResult are immutable records; TargetUrl validates syntax.
-MonitoringConfiguration wires the plain Java engine into Spring using @Bean methods.
+0 success, 1 check failed, 2 invalid input, 3 interrupted.
 
-Tests cover CLI routing, malformed inputs, status classification, interruption,
-local HTTP responses, redirect handling and a delayed response header timeout.
+## Scope and verification
 
-## Deliberately deferred
-
-Response body/JSON assertions, configurable CLI flags, continuous monitoring,
-credentials, storage, incidents, notifications, hosted security and the web UI.
+Trusted local CLI only; localhost is allowed, redirects are disabled. Do not use as a public monitoring service without SSRF and abuse protections. Persistence, continuous scheduling, authenticated requests and backend REST interfaces are deferred. Run all automated tests with Maven before committing. The full Maven build could not be run in the preparation environment because Maven Central was unreachable.
