@@ -1,0 +1,19 @@
+# Example GitHub Actions workflow for a consumer repository.
+# Supply the built APIWatch JAR in a prior step at ./tools/apiwatch.jar.
+# Configure apiwatch.yml with a reachable staging environment.
+name: API health gate
+on:
+  workflow_dispatch:
+jobs:
+  api-health:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Validate monitoring configuration
+        run: java -jar tools/apiwatch.jar validate --config apiwatch.yml --env staging
+      - name: Run staging health checks
+        run: java -jar tools/apiwatch.jar run --config apiwatch.yml --env staging

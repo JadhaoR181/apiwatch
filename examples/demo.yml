@@ -1,0 +1,38 @@
+project: demo-api
+incidents:
+  failure-threshold: 3
+  recovery-threshold: 2
+notifications:
+  webhook-env: APIWATCH_WEBHOOK_URL
+default-environment: local
+environments:
+  local:
+    base-url: http://127.0.0.1:8765
+  staging:
+    base-url: http://127.0.0.1:8765
+monitors:
+  - name: health
+    path: /health
+    interval: 5s
+    expect:
+      status: 200
+      json:
+        status: UP
+  - name: flaky
+    path: /flaky
+    interval: 1s
+    expect:
+      status: 200
+  - name: drift-demo
+    path: /drift
+    interval: 5s
+    expect:
+      status: 200
+  - name: private-api
+    path: /private
+    bearer-token-env: APIWATCH_DEMO_TOKEN
+    interval: 5s
+    expect:
+      status: 200
+      json:
+        status: UP

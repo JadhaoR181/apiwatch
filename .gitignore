@@ -31,3 +31,14 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Local APIWatch history (including SQLite sidecars)
+*.apiwatch.sqlite3*
+
+# Local demo flags and generated reports
+examples/fixture-*.flag
+examples/*.apiwatch.sqlite3*
+
+# Python release helper bytecode
+__pycache__/
+*.pyc
