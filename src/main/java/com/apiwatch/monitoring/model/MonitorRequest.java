@@ -7,9 +7,10 @@ import java.util.List;
 
 /** Immutable check configuration; independent of the terminal. */
 public record MonitorRequest(URI target, Duration timeout, int expectedStatus,
-                             List<ResponseRule> rules, Method method) {
+                             List<ResponseRule> rules, Method method, String bearerTokenEnv) {
     public MonitorRequest {
         TargetUrl.validate(target);
+        BearerCredentials.validate(target, bearerTokenEnv);
         if (timeout == null || timeout.isZero() || timeout.isNegative()
                 || timeout.compareTo(Duration.ofSeconds(120)) > 0) {
             throw new IllegalArgumentException("Timeout must be positive and at most 120 seconds.");
@@ -23,6 +24,9 @@ public record MonitorRequest(URI target, Duration timeout, int expectedStatus,
             throw new IllegalArgumentException("HEAD does not support JSON body assertions.");
     }
     public enum Method { GET, HEAD }
+    public MonitorRequest(URI target, Duration timeout, int expectedStatus, List<ResponseRule> rules, Method method) {
+        this(target, timeout, expectedStatus, rules, method, null);
+    }
     public MonitorRequest(URI target, Duration timeout, int expectedStatus, List<ResponseRule> rules) {
         this(target, timeout, expectedStatus, rules, Method.GET);
     }

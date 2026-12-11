@@ -22,7 +22,7 @@ public class ApiWatchCli implements CommandLineRunner {
         if (!args[0].equals("check")) return usageError(err, "Unknown command or extra arguments. Use --help.");
         if (args.length == 2 && args[1].equals("--help")) { printCheckHelp(out); return 0; }
         CheckOptions options;
-        try { options = CheckOptions.parseCheck(args); }
+        try { options = CheckOptions.parseCheck(args); com.apiwatch.monitoring.model.BearerCredentials.resolve(options.request()); }
         catch (IllegalArgumentException e) { return usageError(err, e.getMessage()); }
         var result = monitoringService.check(options.request());
         ResultFormatter.print(result, options.format(), out);
@@ -42,6 +42,7 @@ public class ApiWatchCli implements CommandLineRunner {
     private void printCheckHelp(PrintStream out) {
         out.println("""
                 Usage: apiwatch check <url> [options]
+                  --bearer-token-env <name>  Token read from environment
                   --method <GET|HEAD>       Default GET
                   --format <text|json>      Default text
                   --expect-status <100-599>  Default 200

@@ -15,11 +15,14 @@ public class HttpMonitorClient implements AutoCloseable {
 
     public HttpResponse<byte[]> execute(MonitorRequest request)
             throws IOException, InterruptedException {
-        var httpRequest = HttpRequest.newBuilder(request.target())
+        var builder = HttpRequest.newBuilder(request.target())
                 .timeout(request.timeout())
                 .header("User-Agent", "APIWatch")
                 .header("Accept-Encoding", "identity")
-                .method(request.method().name(), HttpRequest.BodyPublishers.noBody()).build();
+                .method(request.method().name(), HttpRequest.BodyPublishers.noBody());
+        String token = com.apiwatch.monitoring.model.BearerCredentials.resolve(request);
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        var httpRequest = builder.build();
         long started = System.nanoTime();
         var future = client.sendAsync(httpRequest, info -> new BoundedBodySubscriber(MAX_BODY_BYTES));
         try {

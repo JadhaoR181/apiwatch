@@ -14,11 +14,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ProjectCommands {
     private final MonitoringService service;
     ProjectCommands(MonitoringService service) { this.service = service; }
-    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run", "start", "history", "status", "report", "incidents", "notify", "import", "compare", "drift").contains(command); }
+    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run", "start", "history", "status", "report", "incidents", "notify", "import", "compare", "drift", "doctor", "prune").contains(command); }
     int execute(String[] args, PrintStream out, PrintStream err) {
         try {
             String command = args[0];
             if (args.length == 2 && args[1].equals("--help")) { help(out); return 0; }
+            if(Set.of("doctor","prune").contains(command))return MaintenanceCommands.execute(args,out);
             if(Set.of("import","compare","drift").contains(command))return IntegrationCommands.execute(args,service,out,err);
             if(command.equals("notify")) return NotificationCommands.execute(args,out,err);
             if(command.equals("incidents")) return IncidentCommands.execute(args,out);
@@ -30,7 +31,7 @@ final class ProjectCommands {
                 case "status" -> Set.of("--config","--env","--monitor");
                 case "report" -> Set.of("--config","--env","--monitor","--last","--format");
                 case "run" -> Set.of("--config","--env","--monitor");
-                case "start" -> Set.of("--config","--env","--monitor","--workers","--cycles","--interval");
+                case "start" -> Set.of("--config","--env","--monitor","--workers","--cycles","--interval","--ui");
                 default -> throw new IllegalArgumentException("Unknown project command.");
             };
             var options = options(args,1,allowed);
@@ -38,31 +39,39 @@ final class ProjectCommands {
             if (command.equals("init")) { ConfigStore.init(file); out.println("Created configuration. Edit apiwatch.yml before monitoring real services."); return 0; }
             var config = ConfigStore.load(file,options.get("--env"));
             if (command.equals("validate")) { out.printf("Configuration valid: %s / %s (%d monitors)%n",config.project(),config.environment(),config.monitors().size()); return 0; }
-            try(var store=new HistoryStore(HistoryStore.databaseFor(file))) {
+            try(var lock=Set.of("run","start").contains(command)?com.apiwatch.history.WriterLock.acquire(HistoryStore.databaseFor(file)):null;
+                var store=new HistoryStore(HistoryStore.databaseFor(file))) {
             if(HistoryCommands.COMMANDS.contains(command)) return HistoryCommands.execute(command,options,config,store,out);
             var scope=new HistoryStore.Scope(config.project(),config.environment());
             var selected = select(config,options.get("--monitor"));
+            for(var m:selected) com.apiwatch.monitoring.model.BearerCredentials.resolve(m.request());
             out.printf("Project: %s | Environment: %s%n",config.project(),config.environment());
             if (command.equals("start")) {
                 int workers = ConfigStore.quantity(options.getOrDefault("--workers","4"),"",1,16);
                 int cycles = options.containsKey("--cycles") ? ConfigStore.quantity(options.get("--cycles"),"",1,10000) : 0;
                 int interval = options.containsKey("--interval") ? ConfigStore.quantity(options.get("--interval"),"s",1,86400) : 0;
+                boolean live=LiveDashboard.enabled(options.getOrDefault("--ui","auto"),out);
                 out.printf("Monitoring %d endpoint(s) | workers: %d | Ctrl+C to stop%n",selected.size(),workers);
+                try(var dashboard=live?new LiveDashboard(config,selected,workers,out):null) {
+                var events=live?dashboard.events():out;
+                var errors=live?dashboard.events():err;
                 var storageFailed=new AtomicBoolean();
                 Thread owner=Thread.currentThread();
                 var scheduler = new com.apiwatch.scheduling.MonitoringScheduler(
                         m -> {
                             var result=service.check(m.request());
-                            try { var event=store.record(scope,m.name(),result,config.incidentPolicy(),config.webhookEnv()); synchronized(out) { IncidentCommands.printEvent(event,m.name(),out); } NotificationCommands.onEvent(event,store,scope,config,out,err); }
+                            try { var event=store.record(scope,m.name(),result,config.incidentPolicy(),config.webhookEnv()); synchronized(events) { IncidentCommands.printEvent(event,m.name(),events); } NotificationCommands.onEvent(event,store,scope,config,events,errors); }
                             catch(SQLException e) { storageFailed.set(true); owner.interrupt(); throw new IllegalStateException("History write failed",e); }
                             return result;
                         },
-                        (m,r) -> { synchronized(out) { printResult(m,r,out); } },
-                        m -> { synchronized(out) { out.println(m.name() + " | INTERNAL_ERROR"); } });
+                        (m,r) -> { if(live) dashboard.update(m,r); else synchronized(out) { printResult(m,r,out); } },
+                        m -> { if(live) dashboard.failure(m); else synchronized(out) { out.println(m.name() + " | INTERNAL_ERROR"); } });
                 var summary = scheduler.run(selected,workers,cycles,interval);
+                if(live) dashboard.close();
                 out.printf("Checks completed | Passed: %d | Failed: %d%n",summary.passed(),summary.failed());
                 if(storageFailed.get()) { err.println("Error: History write failed; monitoring stopped."); return 2; }
                 return summary.interrupted() ? 3 : summary.failed()>0 ? 1 : 0;
+                }
             }
             int failures = 0;
             for (var monitor : selected) {
@@ -137,7 +146,9 @@ final class ProjectCommands {
                   report [--env name] [--monitor name] [--last 24h] [--format text|json|csv|html] [--config file]
                   notify pending|flush [--env name] [--limit 20] [--config file]
                   run [--env name] [--monitor name] [--config file]
-                  start [--env name] [--monitor name] [--workers 4] [--cycles N] [--interval 5s] [--config file]
+                  start [--env name] [--monitor name] [--workers 4] [--cycles N] [--interval 5s] [--ui auto|dashboard|plain] [--config file]
+                  doctor [--env name] [--config file]
+                  prune [--keep-days 30] [--confirm true] [--env name] [--config file]
                 """);
         IncidentCommands.help(out);
         IntegrationCommands.help(out);

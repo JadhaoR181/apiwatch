@@ -95,12 +95,13 @@ public final class ConfigStore {
         var seen = new HashSet<String>(); var result = new ArrayList<ProjectConfig.SavedMonitor>();
         for (Object definition : definitions) {
             var m = map(definition,"monitor");
-            keys(m,"name","url","path","method","interval","timeout","enabled","expect");
+            keys(m,"name","url","path","method","interval","timeout","enabled","expect","bearer-token-env");
             String n = name(m.get("name"),"monitor name");
             if (!seen.add(n)) throw invalid("Duplicate monitor name: " + n);
             try {
                 // Validate relative paths for every configured environment.
-                for (URI base : bases.values()) target(m, base);
+                String bearer = m.containsKey("bearer-token-env") ? string(m.get("bearer-token-env"), "bearer-token-env") : null;
+                for (URI base : bases.values()) BearerCredentials.validate(target(m, base), bearer);
                 URI url = target(m,bases.get(selected));
                 var method = MonitorRequest.Method.valueOf(string(m.getOrDefault("method","GET"),"method").toUpperCase(Locale.ROOT));
                 int interval = quantity(m.getOrDefault("interval","60s"),"s",1,86400);
@@ -117,7 +118,7 @@ public final class ConfigStore {
                 for (var j : map(expect.getOrDefault("json",Map.of()),"json").entrySet())
                     rules.add(new ResponseRule.JsonField(j.getKey(),scalar(j.getValue())));
                 if (rules.size() > 32) throw invalid("At most 32 additional assertions are supported.");
-                result.add(new ProjectConfig.SavedMonitor(n,new MonitorRequest(url,Duration.ofSeconds(timeout),status,rules,method),interval,flag));
+                result.add(new ProjectConfig.SavedMonitor(n,new MonitorRequest(url,Duration.ofSeconds(timeout),status,rules,method,bearer),interval,flag));
             } catch (IllegalArgumentException e) { throw invalid("Monitor " + n + ": invalid method, URL, duration or assertion. " + safeMessage(e)); }
         }
         var incidentOptions=map(root.getOrDefault("incidents",Map.of()),"incidents");

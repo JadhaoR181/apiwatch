@@ -14,6 +14,7 @@ record CheckOptions(MonitorRequest request, Format format) {
         MonitorRequest.Method method = MonitorRequest.Method.GET;
         Format format = Format.TEXT;
         int timeout = 10;
+        String bearerTokenEnv = null;
         var rules = new ArrayList<ResponseRule>();
         var seen = new HashSet<String>();
         for (int i = 2; i < args.length; i += 2) {
@@ -31,6 +32,7 @@ record CheckOptions(MonitorRequest request, Format format) {
                     try { format = Format.valueOf(value.toUpperCase(java.util.Locale.ROOT)); }
                     catch (IllegalArgumentException e) { throw new IllegalArgumentException("Format must be text or json."); }
                 }
+                case "--bearer-token-env" -> bearerTokenEnv = value;
                 case "--expect-status" -> status = number(value, 100, 599);
                 case "--timeout" -> timeout = number(value, 1, 120);
                 case "--max-latency" -> rules.add(new ResponseRule.Latency(number(value, 1, 120000)));
@@ -40,7 +42,7 @@ record CheckOptions(MonitorRequest request, Format format) {
             }
             if (rules.size() > 32) throw new IllegalArgumentException("At most 32 additional assertions are supported.");
         }
-        return new CheckOptions(new MonitorRequest(target, Duration.ofSeconds(timeout), status, rules, method), format);
+        return new CheckOptions(new MonitorRequest(target, Duration.ofSeconds(timeout), status, rules, method, bearerTokenEnv), format);
     }
     private static int number(String value, int min, int max) {
         try { int number = Integer.parseInt(value); if (number >= min && number <= max) return number; }

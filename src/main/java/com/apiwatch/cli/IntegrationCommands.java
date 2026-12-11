@@ -36,6 +36,7 @@ final class IntegrationCommands {
         String name=required(o,"--monitor"),from=required(o,"--from"),to=required(o,"--to");if(from.equals(to))throw new IllegalArgumentException("Choose two different environments.");
         var a=ConfigStore.load(ProjectCommands.file(o),from);var b=ConfigStore.load(ProjectCommands.file(o),to);
         var am=ProjectCommands.select(a,name).getFirst();var bm=ProjectCommands.select(b,name).getFirst();
+        BearerCredentials.resolve(am.request()); BearerCredentials.resolve(bm.request());
         var ar=service.check(am.request());out.println("Environment: "+from);ProjectCommands.printResult(am,ar,out);if(ar.outcome()==MonitorResult.Outcome.INTERRUPTED)return 3;
         var br=service.check(bm.request());out.println("Environment: "+to);ProjectCommands.printResult(bm,br,out);if(br.outcome()==MonitorResult.Outcome.INTERRUPTED)return 3;
         if(ar.statusCode()!=null && br.statusCode()!=null)out.printf("Latency delta (%s minus %s): %d ms%n",to,from,br.elapsedMillis()-ar.elapsedMillis());
@@ -46,6 +47,7 @@ final class IntegrationCommands {
         boolean capture=args[1].equals("capture");var o=ProjectCommands.options(args,2,capture?Set.of("--config","--env","--monitor","--replace"):Set.of("--config","--env","--monitor"));
         if(o.containsKey("--replace") && !o.get("--replace").equals("true"))throw new IllegalArgumentException("Use --replace true to replace an existing baseline.");
         var f=ProjectCommands.file(o);var c=ConfigStore.load(f,o.get("--env"));var m=ProjectCommands.select(c,required(o,"--monitor")).getFirst();
+        BearerCredentials.resolve(m.request());
         if(m.request().method()!=MonitorRequest.Method.GET)throw new IllegalArgumentException("Drift requires a GET monitor.");
         var scope=new HistoryStore.Scope(c.project(),c.environment());
         try(var store=new HistoryStore(HistoryStore.databaseFor(f));var client=new HttpMonitorClient()) {

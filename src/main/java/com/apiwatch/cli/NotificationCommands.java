@@ -14,7 +14,8 @@ final class NotificationCommands {
         if(c.webhookEnv()==null)throw new IllegalArgumentException("Configure notifications.webhook-env first.");
         int limit=ConfigStore.quantity(o.getOrDefault("--limit","20"),"",1,100);
         var scope=new HistoryStore.Scope(c.project(),c.environment());
-        try(var store=new HistoryStore(HistoryStore.databaseFor(f))) {
+        try(var lock=args[1].equals("flush") ? com.apiwatch.history.WriterLock.acquire(HistoryStore.databaseFor(f)) : null;
+            var store=new HistoryStore(HistoryStore.databaseFor(f))) {
             if(args[1].equals("pending")) {var rows=store.pending(scope,c.webhookEnv(),null,limit);for(var n:rows)out.printf("Event %d | incident %d | %s | %s | attempts %d%n",n.id(),n.incidentId(),n.monitor(),n.transition(),n.attempts());out.printf("%d pending event(s)%n",rows.size());return 0;}
             return deliver(store,scope,c,null,limit,out,err)?0:1;
         }
