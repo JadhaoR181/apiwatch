@@ -35,13 +35,16 @@ public final class MonitoringScheduler {
                 var remaining = new AtomicInteger(cycles);
                 executor.scheduleWithFixedDelay(()->{
                     if (cycles>0 && remaining.get()<=0) return;
+                    boolean counted=false;
                     try {
                         var result=check.apply(monitor);
                         if(result.outcome()==MonitorResult.Outcome.INTERRUPTED) { interrupted.set(true); owner.interrupt(); }
                         else if(result.passed()) passed.incrementAndGet(); else failed.incrementAndGet();
+                        counted=true;
                         publish.accept(monitor,result);
                     } catch(RuntimeException e) {
-                        failed.incrementAndGet(); unexpectedFailure.accept(monitor);
+                        if(!counted) failed.incrementAndGet();
+                        try { unexpectedFailure.accept(monitor); } catch(RuntimeException ignored) { /* preserve periodic execution */ }
                     } finally { if(cycles>0 && remaining.decrementAndGet()==0) completed.countDown(); }
                 },0,interval,TimeUnit.SECONDS);
             }

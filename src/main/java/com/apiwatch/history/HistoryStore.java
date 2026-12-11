@@ -217,5 +217,19 @@ public final class HistoryStore implements AutoCloseable {
             }
         }
     }
+    /** Preserve all incident evidence and the latest result for every monitor. No automatic deletion. */
+    public synchronized long prune(Scope scope,Instant cutoff,boolean confirm) throws SQLException {
+        String where="""
+            WHERE project=? AND environment=? AND checked_at<?
+            AND NOT EXISTS (SELECT 1 FROM incidents i WHERE i.opening_check_id=checks.id OR i.resolving_check_id=checks.id)
+            AND EXISTS (SELECT 1 FROM checks newer WHERE newer.project=checks.project AND newer.environment=checks.environment
+              AND newer.monitor=checks.monitor AND (newer.checked_at>checks.checked_at OR (newer.checked_at=checks.checked_at AND newer.id>checks.id)))
+            """;
+        try(var p=db.prepareStatement((confirm?"DELETE FROM checks ":"SELECT COUNT(*) FROM checks ")+where)) {
+            p.setString(1,scope.project());p.setString(2,scope.environment());p.setLong(3,cutoff.toEpochMilli());
+            if(confirm)return p.executeUpdate();
+            try(var r=p.executeQuery()){r.next();return r.getLong(1);}
+        }
+    }
     @Override public synchronized void close() throws SQLException { db.close(); }
 }

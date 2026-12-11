@@ -1,0 +1,39 @@
+name: APIWatch CI
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify (Unix)
+        if: runner.os != 'Windows'
+        run: bash ./mvnw -B clean verify
+      - name: Verify (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\mvnw.cmd -B clean verify
+      - name: Check packaged executable
+        shell: bash
+        run: |
+          JAR=$(find target -maxdepth 1 -name 'apiwatch-*.jar' -type f -print -quit)
+          test -n "$JAR"
+          java --enable-native-access=ALL-UNNAMED -jar "$JAR" --version
+          java --enable-native-access=ALL-UNNAMED -jar "$JAR" --help

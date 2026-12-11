@@ -1,0 +1,3 @@
+# Security and trusted use
+
+APIWatch is a trusted local CLI, not a public URL fetcher or multi-tenant monitoring service. It can reach private endpoints. Review all configuration and imported OpenAPI monitor definitions before enabling them. Do not run a configuration from an untrusted repository with your credentials present. Keep tokens in environment variables, use HTTPS for authenticated remote endpoints, and avoid credentials in URLs or expected assertion values. Back up local history with all writers stopped. Report security issues privately to the maintainer; avoid posting secrets or exploit details in public issues. Before public release, complete dependency advisory review and verify any updates.
