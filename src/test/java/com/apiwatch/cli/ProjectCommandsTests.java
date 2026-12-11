@@ -26,6 +26,12 @@ class ProjectCommandsTests {
         var service=mock(MonitoringService.class); var cli=new ApiWatchCli(service); var file=temp.resolve("config.yml"); ConfigStore.init(file);
         when(service.check(any(MonitorRequest.class))).thenAnswer(i -> new MonitorResult(i.getArgument(0),Instant.now(),503,10,MonitorResult.Outcome.STATUS_MISMATCH,"test",List.of()));
         try(var out=new PrintStream(OutputStream.nullOutputStream())) { assertEquals(1,cli.execute(new String[]{"run","--config",file.toString()},out,out)); }
+        var bytes=new ByteArrayOutputStream();
+        try(var out=new PrintStream(bytes)) {
+            assertEquals(0,cli.execute(new String[]{"history","--config",file.toString()},out,out));
+            assertEquals(0,cli.execute(new String[]{"report","--config",file.toString()},out,out));
+        }
+        assertTrue(bytes.toString().contains("Checks: 2 | Passed: 0 | Failed: 2"));
         verify(service,times(2)).check(any(MonitorRequest.class));
     }
 }
