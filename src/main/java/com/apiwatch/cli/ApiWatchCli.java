@@ -18,6 +18,7 @@ public class ApiWatchCli implements CommandLineRunner {
             printHelp(out); return 0;
         }
         if (args.length == 1 && args[0].equals("--version")) { out.println("APIWatch v" + VERSION); return 0; }
+        if (ProjectCommands.supports(args[0])) return new ProjectCommands(monitoringService).execute(args, out, err);
         if (!args[0].equals("check")) return usageError(err, "Unknown command or extra arguments. Use --help.");
         if (args.length == 2 && args[1].equals("--help")) { printCheckHelp(out); return 0; }
         CheckOptions options;
@@ -36,6 +37,7 @@ public class ApiWatchCli implements CommandLineRunner {
         out.println("API Monitoring and Reliability Platform");
         out.println("Commands: check <url>, check --help, --help, --version");
         printCheckHelp(out);
+        ProjectCommands.help(out);
     }
     private void printCheckHelp(PrintStream out) {
         out.println("""
