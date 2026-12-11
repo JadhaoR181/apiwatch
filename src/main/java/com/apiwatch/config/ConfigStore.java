@@ -66,7 +66,7 @@ public final class ConfigStore {
         catch (YAMLException e) { throw invalid("Invalid YAML syntax, duplicate keys or unsupported YAML construct."); }
     }
     private static ProjectConfig decode(Map<String,Object> root, String requested) {
-        keys(root, "project", "default-environment", "environments", "monitors", "incidents");
+        keys(root, "project", "default-environment", "environments", "monitors", "incidents", "notifications");
         String project = name(root.get("project"), "project");
         var envs = map(root.get("environments"), "environments");
         if (envs.isEmpty() || envs.size() > 20) throw invalid("Configure 1-20 environments.");
@@ -116,7 +116,14 @@ public final class ConfigStore {
         var incidentOptions=map(root.getOrDefault("incidents",Map.of()),"incidents");
         keys(incidentOptions,"failure-threshold","recovery-threshold");
         var policy=new com.apiwatch.incident.IncidentPolicy(quantity(incidentOptions.getOrDefault("failure-threshold",3),"",1,100),quantity(incidentOptions.getOrDefault("recovery-threshold",2),"",1,100));
-        return new ProjectConfig(project, selected, result, policy);
+        var notifications=map(root.getOrDefault("notifications",Map.of()),"notifications");
+        keys(notifications,"webhook-env");
+        String webhookEnv=null;
+        if(notifications.containsKey("webhook-env")) {
+            webhookEnv=string(notifications.get("webhook-env"),"webhook-env");
+            if(!webhookEnv.matches("[A-Za-z_][A-Za-z0-9_]{0,127}")) throw invalid("Invalid webhook environment variable name.");
+        }
+        return new ProjectConfig(project, selected, result, policy, webhookEnv);
     }
     private static URI target(Map<String,Object> m, URI base) {
         if (m.containsKey("url") == m.containsKey("path")) throw invalid("Specify exactly one of url or path.");

@@ -14,11 +14,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ProjectCommands {
     private final MonitoringService service;
     ProjectCommands(MonitoringService service) { this.service = service; }
-    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run", "start", "history", "status", "report", "incidents").contains(command); }
+    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run", "start", "history", "status", "report", "incidents", "notify").contains(command); }
     int execute(String[] args, PrintStream out, PrintStream err) {
         try {
             String command = args[0];
             if (args.length == 2 && args[1].equals("--help")) { help(out); return 0; }
+            if(command.equals("notify")) return NotificationCommands.execute(args,out,err);
             if(command.equals("incidents")) return IncidentCommands.execute(args,out);
             if (command.equals("monitor")) return monitor(args,out);
             Set<String> allowed = switch(command) {
@@ -26,7 +27,7 @@ final class ProjectCommands {
                 case "validate" -> Set.of("--config","--env");
                 case "history" -> Set.of("--config","--env","--monitor","--last","--limit");
                 case "status" -> Set.of("--config","--env","--monitor");
-                case "report" -> Set.of("--config","--env","--monitor","--last");
+                case "report" -> Set.of("--config","--env","--monitor","--last","--format");
                 case "run" -> Set.of("--config","--env","--monitor");
                 case "start" -> Set.of("--config","--env","--monitor","--workers","--cycles","--interval");
                 default -> throw new IllegalArgumentException("Unknown project command.");
@@ -51,7 +52,7 @@ final class ProjectCommands {
                 var scheduler = new com.apiwatch.scheduling.MonitoringScheduler(
                         m -> {
                             var result=service.check(m.request());
-                            try { var event=store.record(scope,m.name(),result,config.incidentPolicy()); synchronized(out) { IncidentCommands.printEvent(event,m.name(),out); } }
+                            try { var event=store.record(scope,m.name(),result,config.incidentPolicy(),config.webhookEnv()); synchronized(out) { IncidentCommands.printEvent(event,m.name(),out); } NotificationCommands.onEvent(event,store,scope,config,out,err); }
                             catch(SQLException e) { storageFailed.set(true); owner.interrupt(); throw new IllegalStateException("History write failed",e); }
                             return result;
                         },
@@ -65,8 +66,9 @@ final class ProjectCommands {
             int failures = 0;
             for (var monitor : selected) {
                 var result = service.check(monitor.request());
-                var event=store.record(scope,monitor.name(),result,config.incidentPolicy());
+                var event=store.record(scope,monitor.name(),result,config.incidentPolicy(),config.webhookEnv());
                 IncidentCommands.printEvent(event,monitor.name(),out);
+                NotificationCommands.onEvent(event,store,scope,config,out,err);
                 printResult(monitor,result,out);
                 if (result.outcome() == MonitorResult.Outcome.INTERRUPTED) return 3;
                 if (!result.passed()) failures++;
@@ -131,7 +133,8 @@ final class ProjectCommands {
                   monitor remove <name> [--config file]
                   history [--env name] [--monitor name] [--last 24h] [--limit 20] [--config file]
                   status [--env name] [--monitor name] [--config file]
-                  report [--env name] [--monitor name] [--last 24h] [--config file]
+                  report [--env name] [--monitor name] [--last 24h] [--format text|json|csv|html] [--config file]
+                  notify pending|flush [--env name] [--limit 20] [--config file]
                   run [--env name] [--monitor name] [--config file]
                   start [--env name] [--monitor name] [--workers 4] [--cycles N] [--interval 5s] [--config file]
                 """);
