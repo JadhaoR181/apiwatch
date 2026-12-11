@@ -1,4 +1,4 @@
-# APIWatch v0.9.0-SNAPSHOT — API Reliability Toolkit
+# APIWatch v0.10.0-SNAPSHOT — API Reliability Toolkit
 
 A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0.
 
@@ -6,13 +6,13 @@ A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0
 
 ```powershell
 .\mvnw.cmd clean verify
-java -jar .\target\apiwatch-0.9.0-SNAPSHOT.jar --help
+java -jar .\target\apiwatch-0.10.0-SNAPSHOT.jar --help
 ```
 
 ## Check
 
 ```powershell
-java -jar .\target\apiwatch-0.9.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
+java -jar .\target\apiwatch-0.10.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
 ```
 
 Default status 200 and timeout 10 seconds. Header names are case-insensitive, expected values match exactly; JSON assertions compare scalar text, not JSON types. JSON Pointer supports nested fields and arrays, with a top-level key shorthand. Repeated header and JSON options are supported, up to 32 additional assertions. All assertions must pass. GET responses are capped at 256 KiB; compressed content is not decompressed. Timeout includes body transfer. Full response bodies and header values are not printed; URL query strings are redacted. Avoid secrets in URLs, arguments or command history.
@@ -115,3 +115,11 @@ For real deployments use an HTTPS generic webhook receiver that accepts APIWatch
 - `report --config demo.yml --last 24h --format json` (or `csv`, `html`): export aggregate report to stdout. Redirect output to a file using your shell.
 
 Schema 3 preserves existing history and incidents; back up SQLite with all processes stopped before migration. No raw API responses, webhook URLs or response headers are stored. JSON event payload contains project/environment/monitor identifiers and incident metadata. This is not a Slack/Discord-specific webhook payload or an email sender.
+
+## Sprint 0.10: Developer integrations
+
+- `import openapi ./openapi.json --base-url http://127.0.0.1:8765 --project demo-api --config imported.yml`: generates a new YAML file without executing network requests. Supports local OpenAPI 3 JSON (up to 1 MiB), static GET operations without declared authentication, required parameters, references or request bodies. Imports at most 100 monitors, all disabled and expecting HTTP 200. Review the draft and enable monitors manually. Server definitions and security schemes are not automatically resolved; choose a trusted base URL. Existing files are never overwritten.
+- `compare --monitor health --from local --to staging --config demo.yml`: runs the configured check once per environment and compares status/outcome and latency; succeeds when both checks pass. It is stateless, does not compare bodies, and does not update incidents/history. Use relative `path` monitors to target different origins. A single timing difference is not a benchmark.
+- `drift capture --monitor drift-demo --config demo.yml`: capture a known-good JSON structure baseline. `drift check --monitor drift-demo --config demo.yml`: compare the new JSON shape. `drift capture ... --replace true`: deliberately replace a baseline. Only GET, expected HTTP status and valid uncompressed bounded JSON are required for this command; configured extra assertions are not run by drift. Run `run --monitor ...` separately for normal validation. No history/incident side effects from drift checks. Stores a versioned SHA-256 structural fingerprint, not raw bodies or values. Object field order and scalar values are ignored, integer vs non-integer number types differ, arrays compare distinct element shapes regardless of order/length. Empty arrays versus populated arrays can produce drift. This is a structural heuristic, not full JSON Schema validation. A changed structure returns exit code 1; existing baselines are never silently replaced.
+
+Schema 4 preserves existing checks, incidents and notification queue. For CI, use `run --config apiwatch.yml --env staging` and optionally `drift check ...` against an intentionally provisioned baseline database. Shell steps fail on non-zero exit codes. The bundle includes a sample pipeline step; no CI workflow is activated automatically. Cross-platform release packaging, security hardening, retention and actual CI verification remain Sprint 0.11/1.0 tasks.

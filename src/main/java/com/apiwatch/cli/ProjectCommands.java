@@ -14,11 +14,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ProjectCommands {
     private final MonitoringService service;
     ProjectCommands(MonitoringService service) { this.service = service; }
-    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run", "start", "history", "status", "report", "incidents", "notify").contains(command); }
+    static boolean supports(String command) { return Set.of("init", "validate", "monitor", "run", "start", "history", "status", "report", "incidents", "notify", "import", "compare", "drift").contains(command); }
     int execute(String[] args, PrintStream out, PrintStream err) {
         try {
             String command = args[0];
             if (args.length == 2 && args[1].equals("--help")) { help(out); return 0; }
+            if(Set.of("import","compare","drift").contains(command))return IntegrationCommands.execute(args,service,out,err);
             if(command.equals("notify")) return NotificationCommands.execute(args,out,err);
             if(command.equals("incidents")) return IncidentCommands.execute(args,out);
             if (command.equals("monitor")) return monitor(args,out);
@@ -139,5 +140,6 @@ final class ProjectCommands {
                   start [--env name] [--monitor name] [--workers 4] [--cycles N] [--interval 5s] [--config file]
                 """);
         IncidentCommands.help(out);
+        IntegrationCommands.help(out);
     }
 }

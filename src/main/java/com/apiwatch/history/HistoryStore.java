@@ -28,7 +28,7 @@ public final class HistoryStore implements AutoCloseable {
             s.execute("PRAGMA journal_mode=WAL");
             int version;
             try (var r = s.executeQuery("PRAGMA user_version")) { r.next(); version=r.getInt(1); }
-            if (version > 3) throw new SQLException("Database schema is newer than this application.");
+            if (version > 4) throw new SQLException("Database schema is newer than this application.");
             s.execute("""
                 CREATE TABLE IF NOT EXISTS checks (
                   id INTEGER PRIMARY KEY, project TEXT NOT NULL, environment TEXT NOT NULL,
@@ -65,7 +65,14 @@ public final class HistoryStore implements AutoCloseable {
                 )
                 """);
             s.execute("CREATE INDEX IF NOT EXISTS outbox_scope ON notification_outbox(project,environment,webhook_env,delivered_at,id)");
-            s.execute("PRAGMA user_version=3");
+            s.execute("""
+                CREATE TABLE IF NOT EXISTS drift_baselines (
+                    project TEXT NOT NULL, environment TEXT NOT NULL, monitor TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL, captured_at INTEGER NOT NULL,
+                    PRIMARY KEY(project,environment,monitor)
+                )
+                """);
+            s.execute("PRAGMA user_version=4");
         } catch (SQLException | RuntimeException e) { try { db.close(); } catch (SQLException close) { e.addSuppressed(close); } throw e; }
     }
     public synchronized void record(Scope scope,String monitor,MonitorResult result) throws SQLException {
@@ -141,6 +148,13 @@ public final class HistoryStore implements AutoCloseable {
         try(var p=db.prepareStatement("UPDATE notification_outbox SET attempts=attempts+1,delivered_at=? WHERE id=? AND delivered_at IS NULL")) {
             if(delivered)p.setLong(1,Instant.now().toEpochMilli());else p.setNull(1,Types.BIGINT);p.setLong(2,id);p.executeUpdate();
         }
+    }
+    public synchronized String baseline(Scope scope,String monitor) throws SQLException {
+        try(var p=db.prepareStatement("SELECT fingerprint FROM drift_baselines WHERE "+KEY)) {key(p,scope,monitor,1);try(var r=p.executeQuery()){return r.next()?r.getString(1):null;}}
+    }
+    public synchronized boolean captureBaseline(Scope scope,String monitor,String fingerprint,boolean replace) throws SQLException {
+        String sql="INSERT INTO drift_baselines(project,environment,monitor,fingerprint,captured_at) VALUES(?,?,?,?,?) ON CONFLICT(project,environment,monitor) "+(replace?"DO UPDATE SET fingerprint=excluded.fingerprint,captured_at=excluded.captured_at":"DO NOTHING");
+        try(var p=db.prepareStatement(sql)){key(p,scope,monitor,1);p.setString(4,fingerprint);p.setLong(5,Instant.now().toEpochMilli());return p.executeUpdate()==1;}
     }
     private long lastId() throws SQLException {
         try(var s=db.createStatement();var r=s.executeQuery("SELECT last_insert_rowid()")) {r.next();return r.getLong(1);}

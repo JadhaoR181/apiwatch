@@ -50,6 +50,13 @@ public final class ConfigStore {
     public static void init(Path file) throws IOException {
         Files.writeString(file, TEMPLATE, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
     }
+    public static void createImported(Path file,Map<String,Object> root) throws IOException {
+        decode(root,null);
+        var options=new org.yaml.snakeyaml.DumperOptions();options.setDefaultFlowStyle(org.yaml.snakeyaml.DumperOptions.FlowStyle.BLOCK);
+        byte[] bytes=new Yaml(options).dump(root).getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>MAX_BYTES)throw invalid("Configuration exceeds 256 KiB.");
+        Files.write(file,bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
+    }
     public static ProjectConfig load(Path file, String environment) throws IOException {
         return decode(read(file), environment);
     }
