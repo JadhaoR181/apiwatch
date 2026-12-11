@@ -1,0 +1,10 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "APIWatch fixture", "version": "1.0"},
+  "paths": {
+    "/health": {"get": {"responses": {"200": {"description": "Healthy"}}}},
+    "/ready": {"get": {"responses": {"200": {"description": "Ready"}}}},
+    "/users/{id}": {"get": {"parameters": [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"User"}}}},
+    "/payments": {"post": {"responses":{"201":{"description":"Created"}}}}
+  }
+}
