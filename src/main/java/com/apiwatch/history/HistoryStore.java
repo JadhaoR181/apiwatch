@@ -28,7 +28,7 @@ public final class HistoryStore implements AutoCloseable {
             s.execute("PRAGMA journal_mode=WAL");
             int version;
             try (var r = s.executeQuery("PRAGMA user_version")) { r.next(); version=r.getInt(1); }
-            if (version > 2) throw new SQLException("Database schema is newer than this application.");
+            if (version > 3) throw new SQLException("Database schema is newer than this application.");
             s.execute("""
                 CREATE TABLE IF NOT EXISTS checks (
                   id INTEGER PRIMARY KEY, project TEXT NOT NULL, environment TEXT NOT NULL,
@@ -55,7 +55,17 @@ public final class HistoryStore implements AutoCloseable {
                   PRIMARY KEY(project,environment,monitor)
                 )
                 """);
-            s.execute("PRAGMA user_version=2");
+            s.execute("""
+                CREATE TABLE IF NOT EXISTS notification_outbox (
+                  id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES incidents(id),
+                  project TEXT NOT NULL, environment TEXT NOT NULL, monitor TEXT NOT NULL,
+                  transition TEXT NOT NULL, created_at INTEGER NOT NULL, webhook_env TEXT NOT NULL,
+                  attempts INTEGER NOT NULL DEFAULT 0, delivered_at INTEGER,
+                  UNIQUE(incident_id,transition)
+                )
+                """);
+            s.execute("CREATE INDEX IF NOT EXISTS outbox_scope ON notification_outbox(project,environment,webhook_env,delivered_at,id)");
+            s.execute("PRAGMA user_version=3");
         } catch (SQLException | RuntimeException e) { try { db.close(); } catch (SQLException close) { e.addSuppressed(close); } throw e; }
     }
     public synchronized void record(Scope scope,String monitor,MonitorResult result) throws SQLException {
@@ -69,6 +79,9 @@ public final class HistoryStore implements AutoCloseable {
     }
     /** History and incident transitions are committed together, including state across restarts. */
     public synchronized Event record(Scope scope,String monitor,MonitorResult result,IncidentPolicy policy) throws SQLException {
+        return record(scope,monitor,result,policy,null);
+    }
+    public synchronized Event record(Scope scope,String monitor,MonitorResult result,IncidentPolicy policy,String webhookEnv) throws SQLException {
         if(result.outcome()==MonitorResult.Outcome.INTERRUPTED) return new Event(Transition.NONE,null);
         db.setAutoCommit(false);
         try {
@@ -104,11 +117,30 @@ public final class HistoryStore implements AutoCloseable {
                 key(p,scope,monitor,1);p.setInt(4,decision.state().failures());p.setInt(5,decision.state().successes());
                 if(openId==null)p.setNull(6,Types.INTEGER);else p.setLong(6,openId);p.executeUpdate();
             }
+            if(eventId!=null && webhookEnv!=null) {
+                try(var p=db.prepareStatement("INSERT INTO notification_outbox(incident_id,project,environment,monitor,transition,created_at,webhook_env) VALUES(?,?,?,?,?,?,?)")) {
+                    p.setLong(1,eventId);key(p,scope,monitor,2);p.setString(5,decision.transition().name());p.setLong(6,now);p.setString(7,webhookEnv);p.executeUpdate();
+                }
+            }
             db.commit();return new Event(decision.transition(),eventId);
         } catch(SQLException | RuntimeException e) {
             try { db.rollback(); } catch(SQLException rollback) { e.addSuppressed(rollback); }
             throw e;
         } finally { db.setAutoCommit(true); }
+    }
+    public record Notification(long id,long incidentId,String monitor,String transition,Instant createdAt,int attempts) { }
+    public synchronized List<Notification> pending(Scope scope,String env,Long incidentId,int limit) throws SQLException {
+        if(limit<1 || limit>1000) throw new IllegalArgumentException("Invalid notification limit.");
+        try(var p=db.prepareStatement("SELECT id,incident_id,monitor,transition,created_at,attempts FROM notification_outbox WHERE project=? AND environment=? AND webhook_env=? AND delivered_at IS NULL AND (? IS NULL OR incident_id=?) ORDER BY id LIMIT ?")) {
+            p.setString(1,scope.project());p.setString(2,scope.environment());p.setString(3,env);
+            if(incidentId==null){p.setNull(4,Types.BIGINT);p.setNull(5,Types.BIGINT);}else{p.setLong(4,incidentId);p.setLong(5,incidentId);}p.setInt(6,limit);
+            try(var r=p.executeQuery()) {var rows=new ArrayList<Notification>();while(r.next())rows.add(new Notification(r.getLong(1),r.getLong(2),r.getString(3),r.getString(4),Instant.ofEpochMilli(r.getLong(5)),r.getInt(6)));return List.copyOf(rows);}
+        }
+    }
+    public synchronized void markAttempt(long id,boolean delivered) throws SQLException {
+        try(var p=db.prepareStatement("UPDATE notification_outbox SET attempts=attempts+1,delivered_at=? WHERE id=? AND delivered_at IS NULL")) {
+            if(delivered)p.setLong(1,Instant.now().toEpochMilli());else p.setNull(1,Types.BIGINT);p.setLong(2,id);p.executeUpdate();
+        }
     }
     private long lastId() throws SQLException {
         try(var s=db.createStatement();var r=s.executeQuery("SELECT last_insert_rowid()")) {r.next();return r.getLong(1);}

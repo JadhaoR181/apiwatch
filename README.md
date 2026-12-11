@@ -1,4 +1,4 @@
-# APIWatch v0.8.0-SNAPSHOT — Continuous Monitoring
+# APIWatch v0.9.0-SNAPSHOT — API Reliability Toolkit
 
 A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0.
 
@@ -6,13 +6,13 @@ A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0
 
 ```powershell
 .\mvnw.cmd clean verify
-java -jar .\target\apiwatch-0.8.0-SNAPSHOT.jar --help
+java -jar .\target\apiwatch-0.9.0-SNAPSHOT.jar --help
 ```
 
 ## Check
 
 ```powershell
-java -jar .\target\apiwatch-0.8.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
+java -jar .\target\apiwatch-0.9.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
 ```
 
 Default status 200 and timeout 10 seconds. Header names are case-insensitive, expected values match exactly; JSON assertions compare scalar text, not JSON types. JSON Pointer supports nested fields and arrays, with a top-level key shorthand. Repeated header and JSON options are supported, up to 32 additional assertions. All assertions must pass. GET responses are capped at 256 KiB; compressed content is not decompressed. Timeout includes body transfer. Full response bodies and header values are not printed; URL query strings are redacted. Avoid secrets in URLs, arguments or command history.
@@ -52,17 +52,17 @@ monitors:
         /data/ready: true
 ```
 
-`url` is an absolute URL and applies unchanged to all environments; `path` is resolved against the selected environment origin. Specify exactly one. Quote strings resembling YAML booleans, dates or numbers when they are intended as strings. JSON expectations compare scalar text; header values must be quoted strings if ambiguous. Defaults: GET, enabled, 60s interval, 10s timeout, status 200. Limits: 100 monitors, 20 environments, 32 extra assertions per monitor, 256 KiB config, intervals 1–86400s. Unknown fields, invalid URLs and duplicate monitor names are rejected. The trusted local YAML is parsed with SnakeYAML SafeConstructor and limits; no credentials or environment variable expansion yet. Do not put secrets in the YAML or URLs.
+`url` is an absolute URL and applies unchanged to all environments; `path` is resolved against the selected environment origin. Specify exactly one. Quote strings resembling YAML booleans, dates or numbers when they are intended as strings. JSON expectations compare scalar text; header values must be quoted strings if ambiguous. Defaults: GET, enabled, 60s interval, 10s timeout, status 200. Limits: 100 monitors, 20 environments, 32 extra assertions per monitor, 256 KiB config, intervals 1–86400s. Unknown fields, invalid URLs and duplicate monitor names are rejected. The trusted local YAML is parsed with SnakeYAML SafeConstructor and limits; no request credentials or general environment variable expansion yet. Do not put secrets in the YAML or URLs.
 
 `monitor add NAME --path /health --interval 10s --config demo.yml` or `--url URL` creates a basic GET monitor. `monitor remove NAME --config demo.yml` deletes a definition. These commands atomically replace the configuration on supporting file systems, normalize formatting and discard comments. Edit the YAML manually if comments matter; use one writer at a time. Use `enabled: false` to disable a monitor. `validate` and `monitor list` do not send HTTP requests.
 
 ## Continuous monitoring
 
-`start --config demo.yml` runs until Ctrl+C. `start --config demo.yml --cycles 3 --interval 1s --workers 2` runs three checks per enabled monitor, then exits. The interval override applies to all selected monitors; otherwise each uses its configured interval. There are 1–16 workers (default 4), capped by monitor count. Checks for an individual monitor never overlap; the interval is measured after the previous check completes. Different monitors may execute concurrently. Each check produces a timestamped line plus failed assertion details. Failed checks do not stop later checks. Finite runs exit 1 if any check failed; Ctrl+C stops the scheduler and attempts to cancel running HTTP exchanges. OS-level signal exit codes may differ. Config is loaded once per command; restart after editing. No daemon, live reload, history or incident persistence yet.
+`start --config demo.yml` runs until Ctrl+C. `start --config demo.yml --cycles 3 --interval 1s --workers 2` runs three checks per enabled monitor, then exits. The interval override applies to all selected monitors; otherwise each uses its configured interval. There are 1–16 workers (default 4), capped by monitor count. Checks for an individual monitor never overlap; the interval is measured after the previous check completes. Different monitors may execute concurrently. Each check produces a timestamped line plus failed assertion details. Failed checks do not stop later checks. Finite runs exit 1 if any check failed; Ctrl+C stops the scheduler and attempts to cancel running HTTP exchanges. OS-level signal exit codes may differ. Config is loaded once per command; restart after editing. No daemon or live configuration reload yet. History and incident persistence are described below.
 
 ## Scope and verification
 
-Trusted local CLI only; localhost is allowed, redirects are disabled. Do not use as a public monitoring service without SSRF and abuse protections. Historical results, incidents, alerts, authenticated requests and backend REST interfaces are deferred. Run all automated tests with Maven before committing. The full Maven build could not be run in the preparation environment because Maven Central was unreachable. No dependency stand-ins are included in this project.
+Trusted local CLI only; localhost is allowed, redirects are disabled. Do not use as a public monitoring service without SSRF and abuse protections. Authenticated requests and backend REST interfaces are deferred. Run all automated tests with Maven before committing. The full Maven build could not be run in the preparation environment because Maven Central was unreachable. No dependency stand-ins are included in this project.
 
 ## Sprint 0.7: SQLite history
 
@@ -90,4 +90,28 @@ incidents:
 - `incidents list --config demo.yml --status resolved`
 - `incidents show 1 --config demo.yml`
 
-Incident state is keyed by project/environment/monitor name; changing the URL while reusing the name retains state. Use one writer per configuration; recovery is observed only when checks run. Notifications, retention and root-cause analysis are not yet implemented. Schema migration is forward only; back up the database with the monitoring process stopped before using 0.8.
+Incident state is keyed by project/environment/monitor name; changing the URL while reusing the name retains state. Use one writer per configuration; recovery is observed only when checks run. Automatic retention and internal root-cause analysis are not yet implemented. Schema migration is forward only; back up the database with the monitoring process stopped before using 0.8.
+
+
+## Sprint 0.9: Notifications and reports
+
+Opt in by adding the following top-level configuration; the URL is supplied through the named environment variable, not YAML:
+
+```yaml
+notifications:
+  webhook-env: APIWATCH_WEBHOOK_URL
+```
+
+PowerShell example for the local fixture:
+
+```powershell
+$env:APIWATCH_WEBHOOK_URL = "http://127.0.0.1:8765/webhook"
+```
+
+For real deployments use an HTTPS generic webhook receiver that accepts APIWatch's JSON POST payload. No redirects. Only HTTP 2xx counts as delivery. Incident events are queued transactionally alongside history when notifications are enabled; delivery is attempted after commit on open/recovery. A failed attempt remains pending and does not change the API check outcome. Delivery is at-least-once, not exactly-once: receivers should deduplicate using eventId within this database/configuration. Delivery can delay a monitoring worker by up to the request deadline per attempt. One monitoring/notification writer per configuration; stop monitoring before using manual flush. No background retry daemon or exponential backoff yet. No prior incidents are replayed automatically. If the configured environment variable changes, pending events for its previous name remain in the database.
+
+- `notify pending --config demo.yml`: list up to 20 pending events for the configured destination name.
+- `notify flush --config demo.yml --limit 20`: retry up to 20 pending events, stopping on the first failure. Repeat as needed. Successful command means that selected batch succeeded, not necessarily that every queued event has been drained.
+- `report --config demo.yml --last 24h --format json` (or `csv`, `html`): export aggregate report to stdout. Redirect output to a file using your shell.
+
+Schema 3 preserves existing history and incidents; back up SQLite with all processes stopped before migration. No raw API responses, webhook URLs or response headers are stored. JSON event payload contains project/environment/monitor identifiers and incident metadata. This is not a Slack/Discord-specific webhook payload or an email sender.

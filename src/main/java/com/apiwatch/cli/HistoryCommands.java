@@ -20,6 +20,10 @@ final class HistoryCommands {
     static int execute(String command,Map<String,String> o,ProjectConfig config,HistoryStore store,PrintStream out) throws SQLException {
         var scope=new HistoryStore.Scope(config.project(),config.environment());
         String name=o.get("--monitor");
+        if(command.equals("report") && !o.getOrDefault("--format","text").equals("text")) {
+            var since=since(o.getOrDefault("--last","24h"));
+            ReportExporter.print(scope,name,since,store.stats(scope,name,since),o.get("--format"),out);return 0;
+        }
         out.printf("Project: %s | Environment: %s%n",scope.project(),scope.environment());
         if(command.equals("status")) {
             if(name!=null && config.monitors().stream().noneMatch(m -> m.name().equals(name))) throw new IllegalArgumentException("Unknown monitor name.");
