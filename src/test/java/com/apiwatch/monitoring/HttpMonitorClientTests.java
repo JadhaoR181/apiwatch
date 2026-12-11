@@ -79,6 +79,9 @@ class HttpMonitorClientTests {
                 exchange.getResponseBody().write('b');
             } catch (IOException ignored) { }
         });
+        server.createContext("/head", exchange -> {
+            try (exchange) { exchange.sendResponseHeaders(exchange.getRequestMethod().equals("HEAD") ? 204 : 405, -1); }
+        });
         server.start();
         client = new HttpMonitorClient();
         service = new MonitoringService(client);
@@ -143,6 +146,12 @@ class HttpMonitorClientTests {
                 new com.apiwatch.monitoring.validation.ResponseRule.JsonField("status", "DOWN"))));
         assertEquals(Outcome.ASSERTION_FAILED, result.outcome());
         assertEquals(200, result.statusCode());
+    }
+    @Test
+    void headIsSentOnWire() {
+        var base = request("/head", Duration.ofSeconds(5));
+        assertEquals(Outcome.PASSED, service.check(new MonitorRequest(base.target(), base.timeout(), 204,
+                java.util.List.of(), MonitorRequest.Method.HEAD)).outcome());
     }
     @Test
     void invalidJsonFailsWithoutCrashing() {

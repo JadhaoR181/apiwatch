@@ -19,7 +19,7 @@ public class HttpMonitorClient implements AutoCloseable {
                 .timeout(request.timeout())
                 .header("User-Agent", "APIWatch")
                 .header("Accept-Encoding", "identity")
-                .GET().build();
+                .method(request.method().name(), HttpRequest.BodyPublishers.noBody()).build();
         long started = System.nanoTime();
         var future = client.sendAsync(httpRequest, info -> new BoundedBodySubscriber(MAX_BODY_BYTES));
         try {

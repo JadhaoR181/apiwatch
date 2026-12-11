@@ -7,7 +7,7 @@ import java.util.List;
 
 /** Immutable check configuration; independent of the terminal. */
 public record MonitorRequest(URI target, Duration timeout, int expectedStatus,
-                             List<ResponseRule> rules) {
+                             List<ResponseRule> rules, Method method) {
     public MonitorRequest {
         TargetUrl.validate(target);
         if (timeout == null || timeout.isZero() || timeout.isNegative()
@@ -18,8 +18,15 @@ public record MonitorRequest(URI target, Duration timeout, int expectedStatus,
             throw new IllegalArgumentException("Expected HTTP status must be 100-599.");
         }
         rules = List.copyOf(rules);
+        if (method == null) throw new IllegalArgumentException("HTTP method is required.");
+        if (method == Method.HEAD && rules.stream().anyMatch(ResponseRule.JsonField.class::isInstance))
+            throw new IllegalArgumentException("HEAD does not support JSON body assertions.");
+    }
+    public enum Method { GET, HEAD }
+    public MonitorRequest(URI target, Duration timeout, int expectedStatus, List<ResponseRule> rules) {
+        this(target, timeout, expectedStatus, rules, Method.GET);
     }
     public MonitorRequest(URI target, Duration timeout, int expectedStatus) {
-        this(target, timeout, expectedStatus, List.of());
+        this(target, timeout, expectedStatus, List.of(), Method.GET);
     }
 }
