@@ -29,7 +29,7 @@ class ApiWatchCliTests {
     @Test
     void helpAndVersionWork() {
         assertTrue(run(0, "--help").contains("check <url>"));
-        assertTrue(run(0, "--version").contains("0.3.0-SNAPSHOT"));
+        assertTrue(run(0, "--version").contains("0.4.0-SNAPSHOT"));
     }
 
     @Test
@@ -69,6 +69,24 @@ class ApiWatchCliTests {
         run(2, "check", "https://example.com", "--timeout", "2", "--timeout", "3");
         run(2, "check", "https://example.com", "--expect-header", "broken");
         run(2, "check", "https://example.com", "--max-latency");
+        verifyNoInteractions(service);
+    }
+    @Test
+    void headAndJsonOutputWork() throws Exception {
+        stub(200, Outcome.PASSED);
+        String output = run(0, "check", "https://example.com/?secret=hidden", "--method", "HEAD", "--format", "json");
+        var json = tools.jackson.databind.json.JsonMapper.builder().build().readTree(output);
+        assertEquals("HEAD", json.get("method").asText());
+        assertTrue(json.get("passed").asBoolean());
+        assertFalse(output.contains("secret=hidden"));
+        verify(service).check(argThat(r -> r.method() == MonitorRequest.Method.HEAD));
+    }
+    @Test
+    void commandHelpAndIncompatibleOptions() {
+        assertTrue(run(0, "check", "--help").contains("--format"));
+        run(2, "check", "https://example.com", "--method", "POST");
+        run(2, "check", "https://example.com", "--method", "HEAD", "--expect-json", "status=UP");
+        run(2, "check", "https://example.com", "--format", "xml");
         verifyNoInteractions(service);
     }
     private void stub(Integer status, Outcome outcome) {
