@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+BASE=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
+exec "$BASE/runtime/bin/java" --enable-native-access=ALL-UNNAMED -jar "$BASE/lib/apiwatch.jar" "$@"

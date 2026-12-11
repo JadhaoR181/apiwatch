@@ -1,18 +1,33 @@
-# APIWatch v0.11.0-SNAPSHOT — API Reliability Toolkit
+# APIWatch v1.0.0 — API Reliability Toolkit
 
-A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.0.
+A local CLI-first API monitoring engine built with Java 21 and Spring Boot 4.0.10.
+
+## Install and get started
+
+Download the matching OS/architecture archive from the reviewed GitHub release, verify its SHA-256 checksum, extract it, and run the included installer. A Java 21 runtime is included; Maven and Python are not needed by end users. See [installation](docs/INSTALL.md) and [release verification](docs/RELEASE.md).
+
+```sh
+apiwatch --version
+apiwatch init
+# Edit apiwatch.yml to point to your actual, authorized endpoints.
+apiwatch validate
+apiwatch run
+apiwatch start --ui auto
+```
+
+Use `--ui dashboard` for the live display in a compatible terminal or `--ui plain` for logs. Continuous monitoring requires a running process. The bundled configuration is a local example, not a real production service. See `examples/` for a deterministic optional Python fixture.
 
 ## Build
 
 ```powershell
 .\mvnw.cmd clean verify
-java -jar .\target\apiwatch-0.11.0-SNAPSHOT.jar --help
+java -jar .\target\apiwatch-1.0.0.jar --help
 ```
 
 ## Check
 
 ```powershell
-java -jar .\target\apiwatch-0.11.0-SNAPSHOT.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
+java -jar .\target\apiwatch-1.0.0.jar check http://127.0.0.1:8765/health --expect-status 200 --timeout 5 --max-latency 1000 --expect-header 'Content-Type=application/json' --expect-json '/status=UP'
 ```
 
 Default status 200 and timeout 10 seconds. Header names are case-insensitive, expected values match exactly; JSON assertions compare scalar text, not JSON types. JSON Pointer supports nested fields and arrays, with a top-level key shorthand. Repeated header and JSON options are supported, up to 32 additional assertions. All assertions must pass. GET responses are capped at 256 KiB; compressed content is not decompressed. Timeout includes body transfer. Full response bodies and header values are not printed; URL query strings are redacted. Avoid secrets in URLs, arguments or command history.
@@ -127,7 +142,7 @@ Schema 4 preserves existing checks, incidents and notification queue. For CI, us
 
 ## Sprint 0.11: Live terminal dashboard and stabilization
 
-Use a Java 21 runtime. `java --enable-native-access=ALL-UNNAMED -jar target/apiwatch-0.11.0-SNAPSHOT.jar ...` permits the trusted SQLite JDBC native library; this flag also grants native access to other unnamed modules, so run only trusted builds. Surefire configures the Mockito agent explicitly; class-data-sharing warnings may still occur. The Maven parent and production dependencies are intentionally unchanged pending a verified patch/dependency review. CI runs Java 21 builds on Linux, Windows and macOS. Dependabot configuration requests weekly Maven and Actions version checks once enabled on the default branch.
+Use a Java 21 runtime. `java --enable-native-access=ALL-UNNAMED -jar target/apiwatch-1.0.0.jar ...` permits the trusted SQLite JDBC native library; this flag also grants native access to other unnamed modules, so run only trusted builds. Surefire configures the Mockito agent explicitly; class-data-sharing warnings may still occur. The v1.0 release candidate updates the Spring Boot parent to 4.0.10; dependency advisories and CI still require verification. CI runs Java 21 builds on Linux, Windows and macOS. Dependabot configuration requests weekly Maven and Actions version checks once enabled on the default branch.
 
 - `start --config demo.yml --ui dashboard`: refreshes an ANSI alternate-screen dashboard every 250 ms, with spinner, latest health, latency, up to eight recent outcomes per monitor, and incident/notification event messages. Pages rotate when more than seven monitors are selected. Use a terminal at least 76 columns wide and 24 rows high. Ctrl+C attempts to restore the screen and cancel checks. A process kill or terminal crash may prevent restoration. `--ui auto` (default) uses the dashboard when a suitable interactive console is detected; `--ui plain` is always safe for CI and redirected output. `NO_COLOR` disables automatic dashboard selection and dashboard colors. This is a live display, not a GUI framework or an interactive editor. A finite run restores the original screen and prints its summary.
 - `check https://example.com/health --bearer-token-env APIWATCH_TOKEN`: token resolved at execution from the environment, not from the command arguments or YAML. For saved monitors, add `bearer-token-env: APIWATCH_TOKEN` at monitor level. Credentials are checked before selected checks run; validation only checks the configuration syntax and `doctor` checks credential availability. HTTPS is required except literal `http://127.0.0.1` for local testing. No redirects or insecure TLS bypass. Never run unreviewed monitoring configuration or place tokens in URLs or expected values. Environment variables are not an encrypted credential vault.
@@ -137,4 +152,4 @@ Use a Java 21 runtime. `java --enable-native-access=ALL-UNNAMED -jar target/apiw
 
 ### Release gates
 
-Before v1.0, verify the full Maven suite on Java 21, the CI matrix, manual terminal restoration on Windows/Linux/macOS, dependency advisories and approved patch upgrades (including Spring Boot), installer/distribution behavior and a real monitored service. The CLI remains local-first and trusted-config only, not a secure multi-tenant service. Generic webhook retries remain manual and at-least-once. No claim of a completed vulnerability audit or production certification is made.
+Before publishing v1.0, verify the full Maven suite on Java 21, the CI matrix, manual terminal restoration on Windows/Linux/macOS, dependency advisories and approved patch upgrades (including Spring Boot), installer/distribution behavior and a real monitored service. The CLI remains local-first and trusted-config only, not a secure multi-tenant service. Generic webhook retries remain manual and at-least-once. No claim of a completed vulnerability audit or production certification is made.

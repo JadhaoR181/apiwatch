@@ -6,12 +6,12 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.0.0</version>
+        <version>4.0.10</version>
         <relativePath/>
     </parent>
     <groupId>com.apiwatch</groupId>
     <artifactId>apiwatch</artifactId>
-    <version>0.11.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <name>APIWatch</name>
     <description>CLI-first API Monitoring and Reliability Platform</description>
     <properties>
